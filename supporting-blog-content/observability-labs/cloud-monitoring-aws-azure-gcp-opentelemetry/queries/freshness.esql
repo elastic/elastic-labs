@@ -1,0 +1,5 @@
+FROM metrics-aws.*.otel-*, metrics-azure.*.otel-*, metrics-gcp.*.otel-*
+| STATS newest_point = MAX(@timestamp), data_points = COUNT(*) BY cloud.provider, data_stream.dataset
+| EVAL minutes_behind = DATE_DIFF("minute", newest_point, NOW())
+| SORT cloud.provider, data_stream.dataset
+| LIMIT 20
