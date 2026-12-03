@@ -1003,7 +1003,8 @@ steps:
               with:
                 message: "Setup stopped: could not update data view security-rule-inventory-default in space {{ variables.space_id }}. All Elasticsearch assets were applied. Fix the cause and run setup again. Error: {{ steps.put_data_view.error.message }}"
         with:
-          method: "PUT"
+          # Kibana updates a data view with POST on the id route. PUT returns 404.
+          method: "POST"
           path: "{{ variables.api_prefix }}/api/data_views/data_view/security-rule-inventory-default"
           body:
             data_view:
