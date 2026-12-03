@@ -1,0 +1,125 @@
+# Agent Builder guard rails
+
+Companion code for the Elasticsearch Labs article [Elastic Agent Builder guardrails: secrets checks and per-user token quotas](https://www.elastic.co/search-labs/blog/agent-builder-guardrails-token-quotas).
+
+Two pre-execution guard rails for Elastic Agent Builder, built from Elastic
+Workflows, plus a token meter:
+
+- `prompt_guardrail` stops the agent loop before it starts when a message
+  contains a secret, an organisation-specific identifier, a restricted topic or a
+  prompt-injection phrase. Its step outputs hold only a marker, but the workflow
+  execution record keeps the whole message as its input, so restrict who can read
+  workflow executions. Conversation title generation runs alongside the guards
+  and still makes one model call.
+- `agent_usage_guard` enforces a per-user block list, daily message quota and
+  daily token quota from a policy index.
+- `agent_usage_meter` (scheduled) records token use per user from traces into
+  `agentbuilder-tokens`. It needs `agentBuilder:tracing:includeRealIds`
+  (`deploy.py --enable-tracing` sets it), or conversation IDs in traces are hashed
+  and no tokens are attributed.
+
+Tested on: 9.5.6 self-managed (usage guard, mock model), 9.6.0 on Elastic
+Cloud (both guards, real models, space-scoped) and 9.6.0-SNAPSHOT in Docker
+(full deploy and verify, mock model). Not tested: Serverless, ECK or
+ECE, load. Read `docs/FINDINGS.md` before using any other version.
+
+## What it is, and what it is not
+
+A guard rail. A pre-execution workflow runs before each agent reply and aborts
+the run with a message. It is not a hard budget: the guard runs with the end
+user's privileges, so users hold `create_doc` on `agentbuilder-usage`.
+Document-level security does not apply to writes, so a final ingest pipeline
+(`agentbuilder-usage-stamp`) overwrites `user.name` with the writer and turns
+every row into a one-message row. Users can only add message rows for
+themselves; token rows live in `agentbuilder-tokens`, which only the meter
+writes. Enforce a hard spend ceiling at the model layer (provider budgets, or
+separate connectors per audience) and treat this as the soft layer on top.
+
+## Layout
+
+```
+templates/prompt_guardrail.yaml.tmpl  guardrail template (placeholders)
+config/guardrail.json              your identifiers, phrases and messages
+dist/prompt_guardrail.yaml         rendered, ready to paste into Kibana or POST to the API
+workflows/agent_usage_guard.yaml   block list, message and token quotas
+workflows/agent_usage_meter.yaml   scheduled token meter (runs as the admin who saves it)
+setup/                             index mappings, the usage stamp pipeline, the end-user role (DLS template queries)
+examples/prompt_guardrail_minimal.yaml  secrets and injection only, no config (the blog version)
+sample-data/policy.ndjson          sample policy rows: _default, alice, bob, carol
+scripts/render.py                  config + template -> dist/ (--check for CI)
+scripts/deploy.py                  idempotent deploy, space aware
+scripts/verify.py                  end-to-end check as a real user
+scripts/teardown.py                detach first, then delete
+docs/                              FINDINGS (version differences, gotchas), RUNBOOK
+```
+
+## Deploy
+
+```bash
+uv venv && uv pip install -r requirements.txt
+cp env.example .env          # KIBANA_URL, ES_URL, admin credentials, KIBANA_SPACE_ID
+cd scripts
+uv run deploy.py              # indices, role, workflows. No agent behaviour changes yet.
+uv run deploy.py --enable-tracing --trace-user-data --attach
+```
+
+`--attach` puts `prompt_guardrail` then `agent_usage_guard` at the front of the
+space-wide pre-execution list, so the cheap content check runs first. Workflows
+already in the list stay attached, after the guards.
+It applies to every agent in the space. A failing guard blocks all of them, so
+read `docs/RUNBOOK.md` and test in a non-production space first.
+
+Before attaching, edit `config/guardrail.json` (identifier regex and markers,
+restricted phrases, the redirect text, injection phrases), then run
+`uv run render.py`. `deploy.py` renders on every run, so `dist/` only matters if
+you paste the YAML into Kibana or deploy it with other tooling. Keep regex
+captures to a prefix or suffix marker so the full value never lands in
+execution history.
+
+## Reuse elsewhere
+
+Each piece stands alone. Copy what you need:
+
+| Need | Take |
+|---|---|
+| Content guardrail only | `dist/prompt_guardrail.yaml`, or the template and config |
+| Quotas and block list | `workflows/agent_usage_guard.yaml`, `setup/` (indices, role), `sample-data/` |
+| Token metering | `workflows/agent_usage_meter.yaml`, with its trace index set to `traces-agent_builder.otel-<space>` |
+| Everything, scripted | `scripts/deploy.py` with a `.env` pointing at the target |
+
+To deploy by hand, POST each YAML as `{"yaml": "<file contents>"}` to
+`/s/<space>/api/workflows/workflow`, then set the space setting
+`agentBuilder:prePromptWorkflowIds` to the workflow ids in order.
+
+## Verify
+
+Create a throwaway test user with the `ab_user` role, then:
+
+```bash
+uv run verify.py --user <test-user> --password <test-password> --agent-id <agent-id> [--connector-id <id>]
+```
+
+Expect: a clean message answered, four content blocks, a block-list hit, and a
+row written with someone else's name stamped back to the test user.
+The script restores the test user's policy row afterwards.
+
+## Policy model
+
+`agentbuilder-policy` holds one row per user plus `_default`. The row with the
+highest `precedence` wins (user rows 1, `_default` 0).
+
+| field | meaning |
+|---|---|
+| `user` | username, or `_default` |
+| `blocked` | true disables agent access for that user |
+| `daily_messages` | allowed messages per UTC day |
+| `daily_tokens` | allowed input plus output tokens per UTC day |
+
+Change a limit by updating the row. No workflow change is needed.
+
+## Rollback
+
+`uv run teardown.py` removes the guards from the space's pre-execution list
+(other workflows stay), then deletes the workflows. `--drop-data` also deletes
+the three indices after a typed confirmation, `--drop-role` the role.
+Detach always comes first, because deleting an attached guard fails every message.

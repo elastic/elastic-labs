@@ -1,0 +1,11 @@
+{
+  "description": "Final pipeline for agentbuilder-usage. Stamps every row with the user who wrote it and forces it to a one-message row, so end users cannot write rows for someone else or write token counts.",
+  "processors": [
+    {"set_security_user": {"field": "writer", "properties": ["username"]}},
+    {"set": {"field": "user.name", "copy_from": "writer.username"}},
+    {"remove": {"field": "writer"}},
+    {"set": {"field": "kind", "value": "message"}},
+    {"set": {"field": "messages", "value": 1}},
+    {"remove": {"field": ["tokens_in", "tokens_out"], "ignore_missing": true}}
+  ]
+}

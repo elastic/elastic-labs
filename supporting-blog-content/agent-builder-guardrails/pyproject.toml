@@ -1,0 +1,6 @@
+[project]
+name = "agent-builder-guardrails"
+version = "0.1.0"
+description = "Content guardrail and per-user usage guard for Elastic Agent Builder using Elastic Workflows"
+requires-python = ">=3.10"
+dependencies = ["requests>=2.32", "python-dotenv>=1.0"]

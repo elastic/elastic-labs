@@ -1,0 +1,206 @@
+#!/usr/bin/env python3
+"""Deploy the Agent Builder guard rails: content guardrail plus usage guard.
+
+Idempotent. Safe to re-run. A default run creates indices, the end-user role and
+the three workflows. Anything that changes live agent behaviour is opt-in:
+
+  --sample-data     load sample policy rows (_default, alice, bob, carol)
+  --enable-tracing  turn on Agent Builder trace collection with real conversation IDs
+                    (agentBuilder:tracing:includeRealIds); the meter needs both
+  --trace-user-data also put the user name on traces (agentBuilder:tracing:includeUserData)
+  --attach          put prompt_guardrail then agent_usage_guard at the front of the
+                    space-wide pre-execution list (affects EVERY agent in the space).
+                    Workflows already in the list are kept, after the guards.
+  --attach-guard    same as --attach but the usage guard only
+  --attach-guardrail same as --attach but the content guardrail only
+
+Space: set KIBANA_SPACE_ID in .env. The role and the meter's trace index follow it.
+
+Usage:
+  uv run scripts/deploy.py [--sample-data] [--enable-tracing] [--attach]
+"""
+import argparse
+import json
+import pathlib
+
+from common import SPACE_ID, es, kbn
+from render import render
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+GUARDRAIL, GUARD, METER = "prompt_guardrail", "agent_usage_guard", "agent_usage_meter"
+SPACE = SPACE_ID or "default"
+
+
+def load(rel):
+    return (ROOT / rel).read_text()
+
+
+def ensure_index(name, mapping_file):
+    status, _ = es("HEAD", f"/{name}", ok=(200, 404))
+    if status == 200:
+        print(f"  index {name}: exists, left unchanged")
+        return
+    es("PUT", f"/{name}", json.loads(load(mapping_file)))
+    print(f"  index {name}: created")
+
+
+def ensure_usage_pipeline():
+    es(
+        "PUT",
+        "/_ingest/pipeline/agentbuilder-usage-stamp",
+        json.loads(load("setup/pipeline_usage.json")),
+    )
+    ensure_index("agentbuilder-usage", "setup/index_usage.json")
+    ensure_index("agentbuilder-tokens", "setup/index_tokens.json")
+    # final_pipeline cannot be skipped by a request, unlike default_pipeline.
+    # Set it on existing indices too, so older deployments pick it up.
+    es(
+        "PUT",
+        "/agentbuilder-usage/_settings",
+        {"index.final_pipeline": "agentbuilder-usage-stamp"},
+    )
+    print(
+        "  pipeline agentbuilder-usage-stamp: set as final pipeline on agentbuilder-usage"
+    )
+
+
+def current_pre_execution_ids():
+    _, body = kbn("GET", "/internal/kibana/settings")
+    entry = body.get("settings", {}).get("agentBuilder:prePromptWorkflowIds", {})
+    value = entry.get("userValue", [])
+    return list(value) if isinstance(value, list) else []
+
+
+def ensure_role():
+    role = json.loads(load("setup/role_ab_user.json"))
+    for k in role["kibana"]:
+        k["spaces"] = [SPACE]
+    kbn("PUT", "/api/security/role/ab_user", role)
+    print(
+        f"  role ab_user: created or updated (Kibana privileges scoped to space {SPACE})"
+    )
+
+
+def sample_data():
+    payload = load("sample-data/policy.ndjson")
+    _bulk(payload)
+    print("  sample policy rows: loaded (_default, alice, bob, carol)")
+
+
+def _bulk(payload):
+    import requests
+    from common import API_KEY, ADMIN_PASSWORD, ADMIN_USER, ES_URL
+
+    headers = {"content-type": "application/x-ndjson"}
+    kw = {}
+    if API_KEY:
+        headers["Authorization"] = f"ApiKey {API_KEY}"
+    else:
+        kw["auth"] = (ADMIN_USER, ADMIN_PASSWORD)
+    r = requests.post(
+        f"{ES_URL}/_bulk?refresh=true", data=payload, headers=headers, timeout=60, **kw
+    )
+    r.raise_for_status()
+    if r.json().get("errors"):
+        raise RuntimeError(r.text[:500])
+
+
+def workflow_ids():
+    _, body = kbn("GET", "/api/workflows")
+    return {w["name"]: w["id"] for w in body.get("results", [])}
+
+
+def upsert_workflow(name, yaml_text):
+    ids = workflow_ids()
+    if name in ids:
+        _, body = kbn(
+            "PUT", f"/api/workflows/workflow/{ids[name]}", {"yaml": yaml_text}
+        )
+        wid, verb = ids[name], "updated"
+    else:
+        _, body = kbn("POST", "/api/workflows/workflow", {"yaml": yaml_text})
+        wid, verb = body["id"], "created"
+    print(f"  workflow {name}: {verb} ({wid})")
+    if body.get("valid") is False:
+        raise RuntimeError(
+            f"workflow {name} failed validation: {json.dumps(body)[:500]}"
+        )
+    return wid
+
+
+def set_settings(changes):
+    kbn("POST", "/internal/kibana/settings", {"changes": changes})
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--sample-data", action="store_true")
+    ap.add_argument("--enable-tracing", action="store_true")
+    ap.add_argument("--trace-user-data", action="store_true")
+    g = ap.add_mutually_exclusive_group()
+    g.add_argument("--attach", action="store_true")
+    g.add_argument("--attach-guard", action="store_true")
+    g.add_argument("--attach-guardrail", action="store_true")
+    a = ap.parse_args()
+
+    print(f"Space: {SPACE}")
+    print("Indices")
+    ensure_usage_pipeline()
+    ensure_index("agentbuilder-policy", "setup/index_policy.json")
+    print("Role")
+    ensure_role()
+    if a.sample_data:
+        print("Sample data")
+        sample_data()
+    print("Workflows")
+    guardrail_id = upsert_workflow(
+        GUARDRAIL, render(json.loads(load("config/guardrail.json")))
+    )
+    guard_id = upsert_workflow(GUARD, load("workflows/agent_usage_guard.yaml"))
+    meter = load("workflows/agent_usage_meter.yaml")
+    if SPACE != "default":
+        meter = meter.replace("otel-default", f"otel-{SPACE}")
+        print(f"  meter trace index: traces-agent_builder.otel-{SPACE}")
+    upsert_workflow(METER, meter)
+
+    changes = {}
+    if a.enable_tracing or a.trace_user_data:
+        changes["agentBuilder:experimentalFeatures"] = True
+        changes["agentBuilder:tracing:enabled"] = True
+        changes["agentBuilder:tracing:includeRealIds"] = True
+    if a.trace_user_data:
+        changes["agentBuilder:tracing:includeUserData"] = True
+    if changes:
+        print("Settings")
+        set_settings(changes)
+        print("  " + ", ".join(changes))
+    chosen = [
+        i
+        for flag, i in (
+            (a.attach or a.attach_guardrail, guardrail_id),
+            (a.attach or a.attach_guard, guard_id),
+        )
+        if flag
+    ]
+    if chosen:
+        print("Attach")
+        others = [
+            i for i in current_pre_execution_ids() if i not in (guardrail_id, guard_id)
+        ]
+        ids = chosen + others
+        set_settings(
+            {
+                "agentBuilder:experimentalFeatures": True,
+                "agentBuilder:prePromptWorkflowIds": ids,
+            }
+        )
+        print(f"  space-wide pre-execution workflows, in order: {ids}")
+        if others:
+            print(
+                f"  kept {len(others)} workflow(s) that were already attached, after the guards"
+            )
+    print("Done. Next: grant the ab_user role to end users, then run scripts/verify.py")
+
+
+if __name__ == "__main__":
+    main()

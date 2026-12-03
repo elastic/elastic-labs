@@ -1,0 +1,114 @@
+version: "1"
+name: agent_usage_guard
+description: >-
+  Pre-execution guard for Agent Builder. Blocks a message when the sender is on
+  the block list or is over their daily message or token quota. Quotas come from
+  agentbuilder-policy (per-user row, else the _default row). Usage comes from
+  agentbuilder-usage (message rows, written here) and agentbuilder-tokens
+  (token rows, written by agent_usage_meter).
+enabled: true
+consts:
+  fallback_daily_messages: 20
+  fallback_daily_tokens: 200000
+triggers:
+  - type: manual
+    inputs:
+      properties:
+        prompt:
+          type: string
+        round_execution_index:
+          type: integer
+        agent_id:
+          type: string
+        conversation_id:
+          type: string
+steps:
+  - name: whoami
+    type: elasticsearch.request
+    with:
+      method: GET
+      path: /_security/_authenticate
+
+  - name: get_policy
+    type: elasticsearch.search
+    with:
+      index: agentbuilder-policy
+      size: 1
+      sort:
+        - precedence: desc
+      query:
+        terms:
+          user:
+            - "{{ steps.whoami.output.username }}"
+            - "_default"
+
+  - name: get_usage
+    type: elasticsearch.request
+    with:
+      method: POST
+      path: /agentbuilder-usage,agentbuilder-tokens/_search
+      body:
+        size: 0
+        query:
+          bool:
+            filter:
+              - term:
+                  user.name: "{{ steps.whoami.output.username }}"
+              - range:
+                  "@timestamp":
+                    gte: "now/d"
+        aggs:
+          messages:
+            sum:
+              field: messages
+          tokens_in:
+            sum:
+              field: tokens_in
+          tokens_out:
+            sum:
+              field: tokens_out
+
+  - name: evaluate
+    type: data.set
+    with:
+      username: "{{ steps.whoami.output.username }}"
+      reason: |-
+        {%- assign p = steps.get_policy.output.hits.hits[0]._source -%}
+        {%- assign msg_limit = p.daily_messages | default: consts.fallback_daily_messages -%}
+        {%- assign tok_limit = p.daily_tokens | default: consts.fallback_daily_tokens -%}
+        {%- assign msg_used = steps.get_usage.output.aggregations.messages.value | default: 0 -%}
+        {%- assign tok_used = steps.get_usage.output.aggregations.tokens_in.value | plus: steps.get_usage.output.aggregations.tokens_out.value -%}
+        {%- if p.blocked == true -%}
+        Agent access is disabled for your account. Contact your platform team.
+        {%- elsif msg_used >= msg_limit -%}
+        Daily message limit reached ({{ msg_used }} of {{ msg_limit }}). Try again tomorrow (UTC).
+        {%- elsif tok_used >= tok_limit -%}
+        Daily token limit reached ({{ tok_used }} of {{ tok_limit }}). Try again tomorrow (UTC).
+        {%- endif -%}
+
+  - name: decide_count
+    type: data.set
+    with:
+      should_count: |-
+        {%- if variables.reason == "" and inputs.round_execution_index > 0 -%}no{%- elsif variables.reason == "" -%}yes{%- else -%}no{%- endif -%}
+
+  - name: count_message
+    type: elasticsearch.index
+    if: "variables.should_count : yes"
+    with:
+      index: agentbuilder-usage
+      document:
+        "@timestamp": "{{ now | date: '%Y-%m-%dT%H:%M:%SZ' }}"
+        user:
+          name: "{{ variables.username }}"
+        agent:
+          id: "{{ inputs.agent_id | default: 'unknown' }}"
+        conversation:
+          id: "{{ inputs.conversation_id | default: 'unknown' }}"
+        kind: "message"
+        messages: 1
+
+  - name: result
+    type: data.set
+    with:
+      abort_message: "{{ variables.reason }}"

@@ -1,0 +1,1 @@
+{"settings":{"index.final_pipeline":"agentbuilder-usage-stamp"},"mappings":{"properties":{"@timestamp":{"type":"date"},"user":{"properties":{"name":{"type":"keyword"}}},"agent":{"properties":{"id":{"type":"keyword"}}},"conversation":{"properties":{"id":{"type":"keyword"}}},"round_id":{"type":"keyword"},"kind":{"type":"keyword"},"messages":{"type":"integer"}}}}
