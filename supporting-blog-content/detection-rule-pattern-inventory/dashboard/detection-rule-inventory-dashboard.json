@@ -1,0 +1,965 @@
+{
+  "title": "Detection Rule Pattern Inventory",
+  "description": "Enabled Elastic Security detection rules and the index patterns they reference. Shows which rules and patterns have data, integration and MITRE ATT&CK breakdowns, and the history of inventory runs.",
+  "time_range": {
+    "from": "now-7d",
+    "to": "now"
+  },
+  "pinned_panels": [
+    {
+      "type": "options_list_control",
+      "width": "medium",
+      "grow": true,
+      "config": {
+        "title": "Space",
+        "values_source": "esql",
+        "esql_query": "FROM security-rule-inventory-default | STATS BY run.space_id",
+        "selected_options": []
+      }
+    },
+    {
+      "type": "options_list_control",
+      "width": "medium",
+      "grow": true,
+      "config": {
+        "title": "Run ID",
+        "values_source": "esql",
+        "esql_query": "FROM security-rule-inventory-default | STATS BY run.id",
+        "selected_options": []
+      }
+    },
+    {
+      "type": "options_list_control",
+      "width": "medium",
+      "grow": true,
+      "config": {
+        "title": "Triggered By",
+        "values_source": "esql",
+        "esql_query": "FROM security-rule-inventory-default | STATS BY run.triggered_by",
+        "selected_options": []
+      }
+    },
+    {
+      "type": "esql_control",
+      "width": "large",
+      "grow": true,
+      "config": {
+        "control_type": "VALUES_FROM_QUERY",
+        "title": "Data Source or Pattern",
+        "variable_name": "ds",
+        "variable_type": "values",
+        "esql_query": "FROM security-rule-inventory-default\n| WHERE source.pattern IS NOT NULL AND source.is_exclusion == false\n| EVAL `Data source` = MV_APPEND(source.pattern, \"(all)\")\n| MV_EXPAND `Data source`\n| STATS BY `Data source`\n| SORT `Data source` ASC",
+        "selected_options": [
+          "(all)"
+        ],
+        "single_select": true
+      }
+    },
+    {
+      "type": "options_list_control",
+      "width": "medium",
+      "grow": true,
+      "config": {
+        "title": "Rule Type",
+        "values_source": "esql",
+        "esql_query": "FROM security-rule-inventory-default | STATS BY rule.type",
+        "selected_options": []
+      }
+    },
+    {
+      "type": "options_list_control",
+      "width": "medium",
+      "grow": true,
+      "config": {
+        "title": "Severity",
+        "values_source": "esql",
+        "esql_query": "FROM security-rule-inventory-default | STATS BY rule.severity",
+        "selected_options": []
+      }
+    }
+  ],
+  "panels": [
+    {
+      "title": "About This Dashboard",
+      "collapsed": false,
+      "grid": {
+        "y": 0
+      },
+      "panels": [
+        {
+          "type": "markdown",
+          "id": "about",
+          "grid": {
+            "x": 0,
+            "y": 0,
+            "w": 48,
+            "h": 8
+          },
+          "config": {
+            "content": "## Detection Rule Pattern Inventory\n\nThe `detection-rule-pattern-inventory` workflow writes one document per **enabled** detection rule per index pattern. A rule with no index pattern, such as a machine learning rule, gets one document. Each run is a full snapshot.\n\n- An **index pattern** is any pattern in a rule's index list, data view, or ES|QL `FROM` clause. **Exclusion patterns** (leading `-`) are index patterns too, but they are ignored when deciding whether a rule has data.\n- **Current State** sections use only the latest completed run per space in the time window. Extra runs do not change them. A wider time picker changes them only if it adds a space whose latest run is outside the narrower window. **Latest Run per Space** shows which run each space uses.\n- **Trending** shows every run in the time window, one bar per run.\n- Document counts cover the run's count window (24h on scheduled runs). **Zero data** means 0 documents in that window, not that the pattern never had data.\n- **Enabled Rules** can be more than **Rules With Data** plus **Zero-Data Rules**. The difference is rules with no index pattern or no successful count. See **Enabled Rules by Data Coverage**.\n- Failed runs are left out of every panel except **Inventory Runs**, where Status shows them. The failure-log workflow records them. A run that failed before writing anything does not appear at all; check the workflow's execution history.\n- Controls apply before the latest run is chosen. A value that only older runs contain shows the newest of those runs. Selecting a failed run in **Run ID** leaves Current State empty."
+          }
+        }
+      ]
+    },
+    {
+      "title": "Current State: Overview",
+      "collapsed": false,
+      "grid": {
+        "y": 1
+      },
+      "panels": [
+        {
+          "type": "vis",
+          "id": "kpi-enabled-rules",
+          "grid": {
+            "x": 0,
+            "y": 0,
+            "w": 12,
+            "h": 5
+          },
+          "config": {
+            "type": "metric",
+            "data_source": {
+              "type": "esql",
+              "query": "FROM security-rule-inventory-default\n| WHERE @timestamp > ?_tstart AND @timestamp <= ?_tend\n| LOOKUP JOIN security-rule-inventory-failures ON run.id\n| WHERE failure.failed_at IS NULL\n| DROP failure.*\n| INLINE STATS latest = MAX(run.started_at) BY run.space_id\n| WHERE run.started_at == latest\n| EVAL mx_ds = TO_LOWER(?ds),\n  mx_p = CASE(source.is_exclusion, SUBSTRING(source.pattern, 2), source.pattern),\n  mx_s = SPLIT(mx_p, \"*\"),\n  mx_n = MV_COUNT(mx_s),\n  mx_f = MV_FIRST(mx_s),\n  mx_l = MV_LAST(mx_s),\n  mx_e0 = LENGTH(mx_f) + 1,\n  mx_m1 = CASE(mx_n > 2, MV_SLICE(mx_s, 1, 1), \"\"),\n  mx_e1 = CASE(mx_m1 == \"\", mx_e0, LOCATE(mx_ds, mx_m1, mx_e0) == 0, 99999, LOCATE(mx_ds, mx_m1, mx_e0) + LENGTH(mx_m1)),\n  mx_m2 = CASE(mx_n > 3, MV_SLICE(mx_s, 2, 2), \"\"),\n  mx_e2 = CASE(mx_m2 == \"\", mx_e1, LOCATE(mx_ds, mx_m2, mx_e1) == 0, 99999, LOCATE(mx_ds, mx_m2, mx_e1) + LENGTH(mx_m2)),\n  mx_m3 = CASE(mx_n > 4, MV_SLICE(mx_s, 3, 3), \"\"),\n  mx_e3 = CASE(mx_m3 == \"\", mx_e2, LOCATE(mx_ds, mx_m3, mx_e2) == 0, 99999, LOCATE(mx_ds, mx_m3, mx_e2) + LENGTH(mx_m3)),\n  mx_m = CASE(mx_n == 1, mx_ds == mx_p, mx_n > 5, false, STARTS_WITH(mx_ds, mx_f) AND ENDS_WITH(mx_ds, mx_l) AND mx_e3 <= LENGTH(mx_ds) - LENGTH(mx_l) + 1),\n  mx_hit = COALESCE(mx_m AND NOT source.is_exclusion, false),\n  mx_ex = COALESCE(mx_m AND source.is_exclusion, false)\n| INLINE STATS mx_blocked = MAX(mx_ex) BY run.id, rule.id\n| WHERE ?ds == \"(all)\" OR (mx_hit AND NOT mx_blocked)\n| DROP mx_*\n| STATS `Enabled Rules` = COUNT_DISTINCT(rule.id)"
+            },
+            "metrics": [
+              {
+                "type": "primary",
+                "column": "Enabled Rules",
+                "format": {
+                  "type": "number",
+                  "decimals": 0
+                }
+              }
+            ],
+            "description": "From each space's latest run. Rules With Data plus Zero-Data Rules can be fewer than this, because rules with no index pattern (such as machine learning rules) or no successful count are in neither."
+          }
+        },
+        {
+          "type": "vis",
+          "id": "kpi-active-rules",
+          "grid": {
+            "x": 12,
+            "y": 0,
+            "w": 12,
+            "h": 5
+          },
+          "config": {
+            "type": "metric",
+            "data_source": {
+              "type": "esql",
+              "query": "FROM security-rule-inventory-default\n| WHERE @timestamp > ?_tstart AND @timestamp <= ?_tend\n| LOOKUP JOIN security-rule-inventory-failures ON run.id\n| WHERE failure.failed_at IS NULL\n| DROP failure.*\n| INLINE STATS latest = MAX(run.started_at) BY run.space_id\n| WHERE run.started_at == latest\n| EVAL mx_ds = TO_LOWER(?ds),\n  mx_p = CASE(source.is_exclusion, SUBSTRING(source.pattern, 2), source.pattern),\n  mx_s = SPLIT(mx_p, \"*\"),\n  mx_n = MV_COUNT(mx_s),\n  mx_f = MV_FIRST(mx_s),\n  mx_l = MV_LAST(mx_s),\n  mx_e0 = LENGTH(mx_f) + 1,\n  mx_m1 = CASE(mx_n > 2, MV_SLICE(mx_s, 1, 1), \"\"),\n  mx_e1 = CASE(mx_m1 == \"\", mx_e0, LOCATE(mx_ds, mx_m1, mx_e0) == 0, 99999, LOCATE(mx_ds, mx_m1, mx_e0) + LENGTH(mx_m1)),\n  mx_m2 = CASE(mx_n > 3, MV_SLICE(mx_s, 2, 2), \"\"),\n  mx_e2 = CASE(mx_m2 == \"\", mx_e1, LOCATE(mx_ds, mx_m2, mx_e1) == 0, 99999, LOCATE(mx_ds, mx_m2, mx_e1) + LENGTH(mx_m2)),\n  mx_m3 = CASE(mx_n > 4, MV_SLICE(mx_s, 3, 3), \"\"),\n  mx_e3 = CASE(mx_m3 == \"\", mx_e2, LOCATE(mx_ds, mx_m3, mx_e2) == 0, 99999, LOCATE(mx_ds, mx_m3, mx_e2) + LENGTH(mx_m3)),\n  mx_m = CASE(mx_n == 1, mx_ds == mx_p, mx_n > 5, false, STARTS_WITH(mx_ds, mx_f) AND ENDS_WITH(mx_ds, mx_l) AND mx_e3 <= LENGTH(mx_ds) - LENGTH(mx_l) + 1),\n  mx_hit = COALESCE(mx_m AND NOT source.is_exclusion, false),\n  mx_ex = COALESCE(mx_m AND source.is_exclusion, false)\n| INLINE STATS mx_blocked = MAX(mx_ex) BY run.id, rule.id\n| WHERE ?ds == \"(all)\" OR (mx_hit AND NOT mx_blocked)\n| DROP mx_*\n| WHERE source.has_data == true AND source.is_exclusion == false\n| STATS `Rules With Data` = COUNT_DISTINCT(rule.id)"
+            },
+            "metrics": [
+              {
+                "type": "primary",
+                "column": "Rules With Data",
+                "format": {
+                  "type": "number",
+                  "decimals": 0
+                }
+              }
+            ],
+            "description": "At least one index pattern had documents in the count window (24h on scheduled runs). Exclusion patterns are ignored."
+          }
+        },
+        {
+          "type": "vis",
+          "id": "kpi-zero-data-rules",
+          "grid": {
+            "x": 24,
+            "y": 0,
+            "w": 12,
+            "h": 5
+          },
+          "config": {
+            "type": "metric",
+            "data_source": {
+              "type": "esql",
+              "query": "FROM security-rule-inventory-default\n| WHERE @timestamp > ?_tstart AND @timestamp <= ?_tend\n| LOOKUP JOIN security-rule-inventory-failures ON run.id\n| WHERE failure.failed_at IS NULL\n| DROP failure.*\n| INLINE STATS latest = MAX(run.started_at) BY run.space_id\n| WHERE run.started_at == latest\n| EVAL mx_ds = TO_LOWER(?ds),\n  mx_p = CASE(source.is_exclusion, SUBSTRING(source.pattern, 2), source.pattern),\n  mx_s = SPLIT(mx_p, \"*\"),\n  mx_n = MV_COUNT(mx_s),\n  mx_f = MV_FIRST(mx_s),\n  mx_l = MV_LAST(mx_s),\n  mx_e0 = LENGTH(mx_f) + 1,\n  mx_m1 = CASE(mx_n > 2, MV_SLICE(mx_s, 1, 1), \"\"),\n  mx_e1 = CASE(mx_m1 == \"\", mx_e0, LOCATE(mx_ds, mx_m1, mx_e0) == 0, 99999, LOCATE(mx_ds, mx_m1, mx_e0) + LENGTH(mx_m1)),\n  mx_m2 = CASE(mx_n > 3, MV_SLICE(mx_s, 2, 2), \"\"),\n  mx_e2 = CASE(mx_m2 == \"\", mx_e1, LOCATE(mx_ds, mx_m2, mx_e1) == 0, 99999, LOCATE(mx_ds, mx_m2, mx_e1) + LENGTH(mx_m2)),\n  mx_m3 = CASE(mx_n > 4, MV_SLICE(mx_s, 3, 3), \"\"),\n  mx_e3 = CASE(mx_m3 == \"\", mx_e2, LOCATE(mx_ds, mx_m3, mx_e2) == 0, 99999, LOCATE(mx_ds, mx_m3, mx_e2) + LENGTH(mx_m3)),\n  mx_m = CASE(mx_n == 1, mx_ds == mx_p, mx_n > 5, false, STARTS_WITH(mx_ds, mx_f) AND ENDS_WITH(mx_ds, mx_l) AND mx_e3 <= LENGTH(mx_ds) - LENGTH(mx_l) + 1),\n  mx_hit = COALESCE(mx_m AND NOT source.is_exclusion, false),\n  mx_ex = COALESCE(mx_m AND source.is_exclusion, false)\n| INLINE STATS mx_blocked = MAX(mx_ex) BY run.id, rule.id\n| WHERE ?ds == \"(all)\" OR (mx_hit AND NOT mx_blocked)\n| DROP mx_*\n| WHERE source.kind != \"none\" AND source.is_exclusion == false AND source.count_status == \"ok\"\n| STATS max_docs = MAX(source.doc_count) BY rule.id\n| WHERE max_docs == 0\n| STATS `Zero-Data Rules` = COUNT()"
+            },
+            "metrics": [
+              {
+                "type": "primary",
+                "column": "Zero-Data Rules",
+                "format": {
+                  "type": "number",
+                  "decimals": 0
+                }
+              }
+            ],
+            "description": "Every counted index pattern had 0 documents in the count window. Exclusion patterns and failed counts are ignored."
+          }
+        },
+        {
+          "type": "vis",
+          "id": "kpi-distinct-patterns",
+          "grid": {
+            "x": 36,
+            "y": 0,
+            "w": 12,
+            "h": 5
+          },
+          "config": {
+            "type": "metric",
+            "data_source": {
+              "type": "esql",
+              "query": "FROM security-rule-inventory-default\n| WHERE @timestamp > ?_tstart AND @timestamp <= ?_tend\n| LOOKUP JOIN security-rule-inventory-failures ON run.id\n| WHERE failure.failed_at IS NULL\n| DROP failure.*\n| INLINE STATS latest = MAX(run.started_at) BY run.space_id\n| WHERE run.started_at == latest\n| EVAL mx_ds = TO_LOWER(?ds),\n  mx_p = CASE(source.is_exclusion, SUBSTRING(source.pattern, 2), source.pattern),\n  mx_s = SPLIT(mx_p, \"*\"),\n  mx_n = MV_COUNT(mx_s),\n  mx_f = MV_FIRST(mx_s),\n  mx_l = MV_LAST(mx_s),\n  mx_e0 = LENGTH(mx_f) + 1,\n  mx_m1 = CASE(mx_n > 2, MV_SLICE(mx_s, 1, 1), \"\"),\n  mx_e1 = CASE(mx_m1 == \"\", mx_e0, LOCATE(mx_ds, mx_m1, mx_e0) == 0, 99999, LOCATE(mx_ds, mx_m1, mx_e0) + LENGTH(mx_m1)),\n  mx_m2 = CASE(mx_n > 3, MV_SLICE(mx_s, 2, 2), \"\"),\n  mx_e2 = CASE(mx_m2 == \"\", mx_e1, LOCATE(mx_ds, mx_m2, mx_e1) == 0, 99999, LOCATE(mx_ds, mx_m2, mx_e1) + LENGTH(mx_m2)),\n  mx_m3 = CASE(mx_n > 4, MV_SLICE(mx_s, 3, 3), \"\"),\n  mx_e3 = CASE(mx_m3 == \"\", mx_e2, LOCATE(mx_ds, mx_m3, mx_e2) == 0, 99999, LOCATE(mx_ds, mx_m3, mx_e2) + LENGTH(mx_m3)),\n  mx_m = CASE(mx_n == 1, mx_ds == mx_p, mx_n > 5, false, STARTS_WITH(mx_ds, mx_f) AND ENDS_WITH(mx_ds, mx_l) AND mx_e3 <= LENGTH(mx_ds) - LENGTH(mx_l) + 1),\n  mx_hit = COALESCE(mx_m AND NOT source.is_exclusion, false),\n  mx_ex = COALESCE(mx_m AND source.is_exclusion, false)\n| INLINE STATS mx_blocked = MAX(mx_ex) BY run.id, rule.id\n| WHERE ?ds == \"(all)\" OR (mx_hit AND NOT mx_blocked)\n| DROP mx_*\n| STATS `Index Patterns` = COUNT_DISTINCT(source.pattern)"
+            },
+            "metrics": [
+              {
+                "type": "primary",
+                "column": "Index Patterns",
+                "format": {
+                  "type": "number",
+                  "decimals": 0
+                }
+              }
+            ],
+            "description": "Each pattern counts once, however many rules use it. Includes exclusion patterns."
+          }
+        },
+        {
+          "type": "vis",
+          "id": "latest-runs-table",
+          "grid": {
+            "x": 0,
+            "y": 5,
+            "w": 48,
+            "h": 6
+          },
+          "config": {
+            "type": "data_table",
+            "title": "Latest Run per Space",
+            "data_source": {
+              "type": "esql",
+              "query": "FROM security-rule-inventory-default\n| WHERE @timestamp > ?_tstart AND @timestamp <= ?_tend\n| LOOKUP JOIN security-rule-inventory-failures ON run.id\n| WHERE failure.failed_at IS NULL\n| DROP failure.*\n| INLINE STATS latest = MAX(run.started_at) BY run.space_id\n| WHERE run.started_at == latest\n| STATS `Rules` = COUNT_DISTINCT(rule.id), `Inventory docs` = COUNT(*), windows = VALUES(source.count_window) BY `Space` = run.space_id, `Run started` = run.started_at, `Triggered by` = run.triggered_by, `Run ID` = run.id\n| EVAL `Count window` = COALESCE(MV_CONCAT(MV_SORT(windows), \", \"), \"Not counted\")\n| SORT `Space` ASC\n| KEEP `Space`, `Run started`, `Triggered by`, `Rules`, `Inventory docs`, `Count window`, `Run ID`"
+            },
+            "rows": [
+              {
+                "column": "Space"
+              },
+              {
+                "column": "Run started"
+              },
+              {
+                "column": "Triggered by"
+              },
+              {
+                "column": "Count window"
+              },
+              {
+                "column": "Run ID"
+              }
+            ],
+            "metrics": [
+              {
+                "column": "Rules"
+              },
+              {
+                "column": "Inventory docs"
+              }
+            ],
+            "description": "Every Current State panel uses these runs: the newest completed run per space. Check Run started to confirm the schedule is running. A newer failed run shows in Inventory Runs with Status Failed."
+          }
+        }
+      ]
+    },
+    {
+      "title": "Current State: Index Patterns",
+      "collapsed": false,
+      "grid": {
+        "y": 2
+      },
+      "panels": [
+        {
+          "type": "vis",
+          "id": "active-patterns-docs",
+          "grid": {
+            "x": 0,
+            "y": 0,
+            "w": 24,
+            "h": 10
+          },
+          "config": {
+            "type": "xy",
+            "title": "Top 20 Index Patterns by Document Count",
+            "axis": {
+              "x": {
+                "title": {
+                  "visible": false
+                }
+              },
+              "y": {
+                "title": {
+                  "visible": false
+                }
+              }
+            },
+            "legend": {
+              "position": "bottom",
+              "layout": {
+                "type": "list"
+              },
+              "visibility": "hidden"
+            },
+            "layers": [
+              {
+                "type": "bar_horizontal",
+                "data_source": {
+                  "type": "esql",
+                  "query": "FROM security-rule-inventory-default\n| WHERE @timestamp > ?_tstart AND @timestamp <= ?_tend\n| LOOKUP JOIN security-rule-inventory-failures ON run.id\n| WHERE failure.failed_at IS NULL\n| DROP failure.*\n| INLINE STATS latest = MAX(run.started_at) BY run.space_id\n| WHERE run.started_at == latest\n| EVAL mx_ds = TO_LOWER(?ds),\n  mx_p = CASE(source.is_exclusion, SUBSTRING(source.pattern, 2), source.pattern),\n  mx_s = SPLIT(mx_p, \"*\"),\n  mx_n = MV_COUNT(mx_s),\n  mx_f = MV_FIRST(mx_s),\n  mx_l = MV_LAST(mx_s),\n  mx_e0 = LENGTH(mx_f) + 1,\n  mx_m1 = CASE(mx_n > 2, MV_SLICE(mx_s, 1, 1), \"\"),\n  mx_e1 = CASE(mx_m1 == \"\", mx_e0, LOCATE(mx_ds, mx_m1, mx_e0) == 0, 99999, LOCATE(mx_ds, mx_m1, mx_e0) + LENGTH(mx_m1)),\n  mx_m2 = CASE(mx_n > 3, MV_SLICE(mx_s, 2, 2), \"\"),\n  mx_e2 = CASE(mx_m2 == \"\", mx_e1, LOCATE(mx_ds, mx_m2, mx_e1) == 0, 99999, LOCATE(mx_ds, mx_m2, mx_e1) + LENGTH(mx_m2)),\n  mx_m3 = CASE(mx_n > 4, MV_SLICE(mx_s, 3, 3), \"\"),\n  mx_e3 = CASE(mx_m3 == \"\", mx_e2, LOCATE(mx_ds, mx_m3, mx_e2) == 0, 99999, LOCATE(mx_ds, mx_m3, mx_e2) + LENGTH(mx_m3)),\n  mx_m = CASE(mx_n == 1, mx_ds == mx_p, mx_n > 5, false, STARTS_WITH(mx_ds, mx_f) AND ENDS_WITH(mx_ds, mx_l) AND mx_e3 <= LENGTH(mx_ds) - LENGTH(mx_l) + 1),\n  mx_hit = COALESCE(mx_m AND NOT source.is_exclusion, false),\n  mx_ex = COALESCE(mx_m AND source.is_exclusion, false)\n| INLINE STATS mx_blocked = MAX(mx_ex) BY run.id, rule.id\n| WHERE ?ds == \"(all)\" OR (mx_hit AND NOT mx_blocked)\n| DROP mx_*\n| WHERE source.has_data == true AND source.is_exclusion == false\n| STATS `Documents` = MAX(source.doc_count) BY `Pattern` = source.pattern\n| SORT `Documents` DESC\n| LIMIT 20"
+                },
+                "x": {
+                  "column": "Pattern"
+                },
+                "y": [
+                  {
+                    "column": "Documents",
+                    "format": {
+                      "type": "number",
+                      "decimals": 1,
+                      "compact": true
+                    }
+                  }
+                ]
+              }
+            ],
+            "description": "Documents in the count window. Patterns overlap (logs-* includes logs-endpoint.events.*), so adding the bars together double counts. Exclusion patterns, patterns with no documents, and patterns that were not counted are left out."
+          }
+        },
+        {
+          "type": "vis",
+          "id": "most-referenced-patterns",
+          "grid": {
+            "x": 24,
+            "y": 0,
+            "w": 24,
+            "h": 10
+          },
+          "config": {
+            "type": "xy",
+            "title": "Top 15 Index Patterns by Rule Count",
+            "axis": {
+              "x": {
+                "title": {
+                  "visible": false
+                }
+              },
+              "y": {
+                "title": {
+                  "visible": false
+                }
+              }
+            },
+            "legend": {
+              "position": "bottom",
+              "layout": {
+                "type": "list"
+              },
+              "visibility": "visible"
+            },
+            "layers": [
+              {
+                "type": "bar_horizontal_stacked",
+                "data_source": {
+                  "type": "esql",
+                  "query": "FROM security-rule-inventory-default\n| WHERE @timestamp > ?_tstart AND @timestamp <= ?_tend\n| LOOKUP JOIN security-rule-inventory-failures ON run.id\n| WHERE failure.failed_at IS NULL\n| DROP failure.*\n| INLINE STATS latest = MAX(run.started_at) BY run.space_id\n| WHERE run.started_at == latest\n| EVAL mx_ds = TO_LOWER(?ds),\n  mx_p = CASE(source.is_exclusion, SUBSTRING(source.pattern, 2), source.pattern),\n  mx_s = SPLIT(mx_p, \"*\"),\n  mx_n = MV_COUNT(mx_s),\n  mx_f = MV_FIRST(mx_s),\n  mx_l = MV_LAST(mx_s),\n  mx_e0 = LENGTH(mx_f) + 1,\n  mx_m1 = CASE(mx_n > 2, MV_SLICE(mx_s, 1, 1), \"\"),\n  mx_e1 = CASE(mx_m1 == \"\", mx_e0, LOCATE(mx_ds, mx_m1, mx_e0) == 0, 99999, LOCATE(mx_ds, mx_m1, mx_e0) + LENGTH(mx_m1)),\n  mx_m2 = CASE(mx_n > 3, MV_SLICE(mx_s, 2, 2), \"\"),\n  mx_e2 = CASE(mx_m2 == \"\", mx_e1, LOCATE(mx_ds, mx_m2, mx_e1) == 0, 99999, LOCATE(mx_ds, mx_m2, mx_e1) + LENGTH(mx_m2)),\n  mx_m3 = CASE(mx_n > 4, MV_SLICE(mx_s, 3, 3), \"\"),\n  mx_e3 = CASE(mx_m3 == \"\", mx_e2, LOCATE(mx_ds, mx_m3, mx_e2) == 0, 99999, LOCATE(mx_ds, mx_m3, mx_e2) + LENGTH(mx_m3)),\n  mx_m = CASE(mx_n == 1, mx_ds == mx_p, mx_n > 5, false, STARTS_WITH(mx_ds, mx_f) AND ENDS_WITH(mx_ds, mx_l) AND mx_e3 <= LENGTH(mx_ds) - LENGTH(mx_l) + 1),\n  mx_hit = COALESCE(mx_m AND NOT source.is_exclusion, false),\n  mx_ex = COALESCE(mx_m AND source.is_exclusion, false)\n| INLINE STATS mx_blocked = MAX(mx_ex) BY run.id, rule.id\n| WHERE ?ds == \"(all)\" OR (mx_hit AND NOT mx_blocked)\n| DROP mx_*\n| WHERE source.kind != \"none\" AND source.is_exclusion == false\n| STATS `Rules` = COUNT_DISTINCT(rule.id), docs = MAX(source.doc_count) BY `Pattern` = source.pattern\n| EVAL `Data status` = CASE(docs > 0, \"With data\", docs == 0, \"Zero data\", \"Not counted\")\n| SORT `Rules` DESC, `Pattern` ASC\n| LIMIT 15\n| KEEP `Pattern`, `Rules`, `Data status`"
+                },
+                "x": {
+                  "column": "Pattern"
+                },
+                "y": [
+                  {
+                    "column": "Rules"
+                  }
+                ],
+                "breakdown_by": {
+                  "column": "Data status"
+                }
+              }
+            ],
+            "description": "Colour shows each pattern's data status in the count window. Not counted means the count failed or was not collected. Exclusion patterns are left out."
+          }
+        },
+        {
+          "type": "vis",
+          "id": "pattern-coverage-table",
+          "grid": {
+            "x": 0,
+            "y": 10,
+            "w": 48,
+            "h": 12
+          },
+          "config": {
+            "type": "data_table",
+            "title": "Index Pattern Coverage",
+            "data_source": {
+              "type": "esql",
+              "query": "FROM security-rule-inventory-default\n| WHERE @timestamp > ?_tstart AND @timestamp <= ?_tend\n| LOOKUP JOIN security-rule-inventory-failures ON run.id\n| WHERE failure.failed_at IS NULL\n| DROP failure.*\n| INLINE STATS latest = MAX(run.started_at) BY run.space_id\n| WHERE run.started_at == latest\n| EVAL mx_ds = TO_LOWER(?ds),\n  mx_p = CASE(source.is_exclusion, SUBSTRING(source.pattern, 2), source.pattern),\n  mx_s = SPLIT(mx_p, \"*\"),\n  mx_n = MV_COUNT(mx_s),\n  mx_f = MV_FIRST(mx_s),\n  mx_l = MV_LAST(mx_s),\n  mx_e0 = LENGTH(mx_f) + 1,\n  mx_m1 = CASE(mx_n > 2, MV_SLICE(mx_s, 1, 1), \"\"),\n  mx_e1 = CASE(mx_m1 == \"\", mx_e0, LOCATE(mx_ds, mx_m1, mx_e0) == 0, 99999, LOCATE(mx_ds, mx_m1, mx_e0) + LENGTH(mx_m1)),\n  mx_m2 = CASE(mx_n > 3, MV_SLICE(mx_s, 2, 2), \"\"),\n  mx_e2 = CASE(mx_m2 == \"\", mx_e1, LOCATE(mx_ds, mx_m2, mx_e1) == 0, 99999, LOCATE(mx_ds, mx_m2, mx_e1) + LENGTH(mx_m2)),\n  mx_m3 = CASE(mx_n > 4, MV_SLICE(mx_s, 3, 3), \"\"),\n  mx_e3 = CASE(mx_m3 == \"\", mx_e2, LOCATE(mx_ds, mx_m3, mx_e2) == 0, 99999, LOCATE(mx_ds, mx_m3, mx_e2) + LENGTH(mx_m3)),\n  mx_m = CASE(mx_n == 1, mx_ds == mx_p, mx_n > 5, false, STARTS_WITH(mx_ds, mx_f) AND ENDS_WITH(mx_ds, mx_l) AND mx_e3 <= LENGTH(mx_ds) - LENGTH(mx_l) + 1),\n  mx_hit = COALESCE(mx_m AND NOT source.is_exclusion, false),\n  mx_ex = COALESCE(mx_m AND source.is_exclusion, false)\n| INLINE STATS mx_blocked = MAX(mx_ex) BY run.id, rule.id\n| WHERE ?ds == \"(all)\" OR (mx_hit AND NOT mx_blocked)\n| DROP mx_*\n| WHERE source.kind != \"none\"\n| STATS `Rules` = COUNT_DISTINCT(rule.id), `Documents` = MAX(source.doc_count), kinds = VALUES(source.kind) BY `Pattern` = source.pattern, `Exclusion` = source.is_exclusion\n| EVAL `Pattern source` = MV_CONCAT(MV_SORT(kinds), \", \"), `Data status` = CASE(`Documents` > 0, \"With data\", `Documents` == 0, \"Zero data\", \"Not counted\")\n| SORT `Rules` DESC, `Pattern` ASC\n| KEEP `Pattern`, `Pattern source`, `Exclusion`, `Rules`, `Documents`, `Data status`\n| LIMIT 1000"
+            },
+            "rows": [
+              {
+                "column": "Pattern"
+              },
+              {
+                "column": "Pattern source"
+              },
+              {
+                "column": "Exclusion"
+              },
+              {
+                "column": "Data status"
+              }
+            ],
+            "metrics": [
+              {
+                "column": "Rules"
+              },
+              {
+                "column": "Documents",
+                "format": {
+                  "type": "number",
+                  "decimals": 0
+                }
+              }
+            ],
+            "description": "Documents is the pattern's count in the count window, not a sum across rules. For an exclusion pattern, it is the number of documents matching the excluded pattern. Not counted means the count failed or was not collected."
+          }
+        }
+      ]
+    },
+    {
+      "title": "Current State: Rules",
+      "collapsed": false,
+      "grid": {
+        "y": 3
+      },
+      "panels": [
+        {
+          "type": "vis",
+          "id": "rules-by-type",
+          "grid": {
+            "x": 0,
+            "y": 0,
+            "w": 12,
+            "h": 10
+          },
+          "config": {
+            "type": "pie",
+            "title": "Enabled Rules by Type",
+            "data_source": {
+              "type": "esql",
+              "query": "FROM security-rule-inventory-default\n| WHERE @timestamp > ?_tstart AND @timestamp <= ?_tend\n| LOOKUP JOIN security-rule-inventory-failures ON run.id\n| WHERE failure.failed_at IS NULL\n| DROP failure.*\n| INLINE STATS latest = MAX(run.started_at) BY run.space_id\n| WHERE run.started_at == latest\n| EVAL mx_ds = TO_LOWER(?ds),\n  mx_p = CASE(source.is_exclusion, SUBSTRING(source.pattern, 2), source.pattern),\n  mx_s = SPLIT(mx_p, \"*\"),\n  mx_n = MV_COUNT(mx_s),\n  mx_f = MV_FIRST(mx_s),\n  mx_l = MV_LAST(mx_s),\n  mx_e0 = LENGTH(mx_f) + 1,\n  mx_m1 = CASE(mx_n > 2, MV_SLICE(mx_s, 1, 1), \"\"),\n  mx_e1 = CASE(mx_m1 == \"\", mx_e0, LOCATE(mx_ds, mx_m1, mx_e0) == 0, 99999, LOCATE(mx_ds, mx_m1, mx_e0) + LENGTH(mx_m1)),\n  mx_m2 = CASE(mx_n > 3, MV_SLICE(mx_s, 2, 2), \"\"),\n  mx_e2 = CASE(mx_m2 == \"\", mx_e1, LOCATE(mx_ds, mx_m2, mx_e1) == 0, 99999, LOCATE(mx_ds, mx_m2, mx_e1) + LENGTH(mx_m2)),\n  mx_m3 = CASE(mx_n > 4, MV_SLICE(mx_s, 3, 3), \"\"),\n  mx_e3 = CASE(mx_m3 == \"\", mx_e2, LOCATE(mx_ds, mx_m3, mx_e2) == 0, 99999, LOCATE(mx_ds, mx_m3, mx_e2) + LENGTH(mx_m3)),\n  mx_m = CASE(mx_n == 1, mx_ds == mx_p, mx_n > 5, false, STARTS_WITH(mx_ds, mx_f) AND ENDS_WITH(mx_ds, mx_l) AND mx_e3 <= LENGTH(mx_ds) - LENGTH(mx_l) + 1),\n  mx_hit = COALESCE(mx_m AND NOT source.is_exclusion, false),\n  mx_ex = COALESCE(mx_m AND source.is_exclusion, false)\n| INLINE STATS mx_blocked = MAX(mx_ex) BY run.id, rule.id\n| WHERE ?ds == \"(all)\" OR (mx_hit AND NOT mx_blocked)\n| DROP mx_*\n| STATS `Rules` = COUNT_DISTINCT(rule.id) BY `Type` = rule.type\n| SORT `Rules` DESC"
+            },
+            "metrics": [
+              {
+                "column": "Rules"
+              }
+            ],
+            "group_by": [
+              {
+                "column": "Type"
+              }
+            ],
+            "styling": {
+              "donut_hole": "m"
+            }
+          }
+        },
+        {
+          "type": "vis",
+          "id": "rules-by-severity",
+          "grid": {
+            "x": 12,
+            "y": 0,
+            "w": 12,
+            "h": 10
+          },
+          "config": {
+            "type": "pie",
+            "title": "Enabled Rules by Severity",
+            "data_source": {
+              "type": "esql",
+              "query": "FROM security-rule-inventory-default\n| WHERE @timestamp > ?_tstart AND @timestamp <= ?_tend\n| LOOKUP JOIN security-rule-inventory-failures ON run.id\n| WHERE failure.failed_at IS NULL\n| DROP failure.*\n| INLINE STATS latest = MAX(run.started_at) BY run.space_id\n| WHERE run.started_at == latest\n| EVAL mx_ds = TO_LOWER(?ds),\n  mx_p = CASE(source.is_exclusion, SUBSTRING(source.pattern, 2), source.pattern),\n  mx_s = SPLIT(mx_p, \"*\"),\n  mx_n = MV_COUNT(mx_s),\n  mx_f = MV_FIRST(mx_s),\n  mx_l = MV_LAST(mx_s),\n  mx_e0 = LENGTH(mx_f) + 1,\n  mx_m1 = CASE(mx_n > 2, MV_SLICE(mx_s, 1, 1), \"\"),\n  mx_e1 = CASE(mx_m1 == \"\", mx_e0, LOCATE(mx_ds, mx_m1, mx_e0) == 0, 99999, LOCATE(mx_ds, mx_m1, mx_e0) + LENGTH(mx_m1)),\n  mx_m2 = CASE(mx_n > 3, MV_SLICE(mx_s, 2, 2), \"\"),\n  mx_e2 = CASE(mx_m2 == \"\", mx_e1, LOCATE(mx_ds, mx_m2, mx_e1) == 0, 99999, LOCATE(mx_ds, mx_m2, mx_e1) + LENGTH(mx_m2)),\n  mx_m3 = CASE(mx_n > 4, MV_SLICE(mx_s, 3, 3), \"\"),\n  mx_e3 = CASE(mx_m3 == \"\", mx_e2, LOCATE(mx_ds, mx_m3, mx_e2) == 0, 99999, LOCATE(mx_ds, mx_m3, mx_e2) + LENGTH(mx_m3)),\n  mx_m = CASE(mx_n == 1, mx_ds == mx_p, mx_n > 5, false, STARTS_WITH(mx_ds, mx_f) AND ENDS_WITH(mx_ds, mx_l) AND mx_e3 <= LENGTH(mx_ds) - LENGTH(mx_l) + 1),\n  mx_hit = COALESCE(mx_m AND NOT source.is_exclusion, false),\n  mx_ex = COALESCE(mx_m AND source.is_exclusion, false)\n| INLINE STATS mx_blocked = MAX(mx_ex) BY run.id, rule.id\n| WHERE ?ds == \"(all)\" OR (mx_hit AND NOT mx_blocked)\n| DROP mx_*\n| STATS `Rules` = COUNT_DISTINCT(rule.id) BY `Severity` = rule.severity\n| SORT `Rules` DESC"
+            },
+            "metrics": [
+              {
+                "column": "Rules"
+              }
+            ],
+            "group_by": [
+              {
+                "column": "Severity"
+              }
+            ],
+            "styling": {
+              "donut_hole": "m"
+            }
+          }
+        },
+        {
+          "type": "vis",
+          "id": "top-integrations",
+          "grid": {
+            "x": 24,
+            "y": 0,
+            "w": 24,
+            "h": 10
+          },
+          "config": {
+            "type": "xy",
+            "title": "Top 15 Integrations by Rule Count",
+            "axis": {
+              "x": {
+                "title": {
+                  "visible": false
+                }
+              },
+              "y": {
+                "title": {
+                  "visible": false
+                }
+              }
+            },
+            "legend": {
+              "position": "bottom",
+              "layout": {
+                "type": "list"
+              },
+              "visibility": "hidden"
+            },
+            "layers": [
+              {
+                "type": "bar_horizontal",
+                "data_source": {
+                  "type": "esql",
+                  "query": "FROM security-rule-inventory-default\n| WHERE @timestamp > ?_tstart AND @timestamp <= ?_tend\n| LOOKUP JOIN security-rule-inventory-failures ON run.id\n| WHERE failure.failed_at IS NULL\n| DROP failure.*\n| INLINE STATS latest = MAX(run.started_at) BY run.space_id\n| WHERE run.started_at == latest\n| EVAL mx_ds = TO_LOWER(?ds),\n  mx_p = CASE(source.is_exclusion, SUBSTRING(source.pattern, 2), source.pattern),\n  mx_s = SPLIT(mx_p, \"*\"),\n  mx_n = MV_COUNT(mx_s),\n  mx_f = MV_FIRST(mx_s),\n  mx_l = MV_LAST(mx_s),\n  mx_e0 = LENGTH(mx_f) + 1,\n  mx_m1 = CASE(mx_n > 2, MV_SLICE(mx_s, 1, 1), \"\"),\n  mx_e1 = CASE(mx_m1 == \"\", mx_e0, LOCATE(mx_ds, mx_m1, mx_e0) == 0, 99999, LOCATE(mx_ds, mx_m1, mx_e0) + LENGTH(mx_m1)),\n  mx_m2 = CASE(mx_n > 3, MV_SLICE(mx_s, 2, 2), \"\"),\n  mx_e2 = CASE(mx_m2 == \"\", mx_e1, LOCATE(mx_ds, mx_m2, mx_e1) == 0, 99999, LOCATE(mx_ds, mx_m2, mx_e1) + LENGTH(mx_m2)),\n  mx_m3 = CASE(mx_n > 4, MV_SLICE(mx_s, 3, 3), \"\"),\n  mx_e3 = CASE(mx_m3 == \"\", mx_e2, LOCATE(mx_ds, mx_m3, mx_e2) == 0, 99999, LOCATE(mx_ds, mx_m3, mx_e2) + LENGTH(mx_m3)),\n  mx_m = CASE(mx_n == 1, mx_ds == mx_p, mx_n > 5, false, STARTS_WITH(mx_ds, mx_f) AND ENDS_WITH(mx_ds, mx_l) AND mx_e3 <= LENGTH(mx_ds) - LENGTH(mx_l) + 1),\n  mx_hit = COALESCE(mx_m AND NOT source.is_exclusion, false),\n  mx_ex = COALESCE(mx_m AND source.is_exclusion, false)\n| INLINE STATS mx_blocked = MAX(mx_ex) BY run.id, rule.id\n| WHERE ?ds == \"(all)\" OR (mx_hit AND NOT mx_blocked)\n| DROP mx_*\n| WHERE rule.related_integrations.package IS NOT NULL\n| KEEP rule.id, rule.related_integrations.package\n| MV_EXPAND rule.related_integrations.package\n| STATS `Rules` = COUNT_DISTINCT(rule.id) BY `Integration` = rule.related_integrations.package\n| SORT `Rules` DESC, `Integration` ASC\n| LIMIT 15"
+                },
+                "x": {
+                  "column": "Integration"
+                },
+                "y": [
+                  {
+                    "column": "Rules"
+                  }
+                ]
+              }
+            ],
+            "description": "From each rule's related integrations. A rule with several integrations counts once for each, so the bars can add up to more than the rule count. Rules with none are left out."
+          }
+        },
+        {
+          "type": "vis",
+          "id": "top-tactics",
+          "grid": {
+            "x": 0,
+            "y": 10,
+            "w": 24,
+            "h": 10
+          },
+          "config": {
+            "type": "xy",
+            "title": "Top 15 MITRE ATT&CK Tactics by Rule Count",
+            "axis": {
+              "x": {
+                "title": {
+                  "visible": false
+                }
+              },
+              "y": {
+                "title": {
+                  "visible": false
+                }
+              }
+            },
+            "legend": {
+              "position": "bottom",
+              "layout": {
+                "type": "list"
+              },
+              "visibility": "hidden"
+            },
+            "layers": [
+              {
+                "type": "bar_horizontal",
+                "data_source": {
+                  "type": "esql",
+                  "query": "FROM security-rule-inventory-default\n| WHERE @timestamp > ?_tstart AND @timestamp <= ?_tend\n| LOOKUP JOIN security-rule-inventory-failures ON run.id\n| WHERE failure.failed_at IS NULL\n| DROP failure.*\n| INLINE STATS latest = MAX(run.started_at) BY run.space_id\n| WHERE run.started_at == latest\n| EVAL mx_ds = TO_LOWER(?ds),\n  mx_p = CASE(source.is_exclusion, SUBSTRING(source.pattern, 2), source.pattern),\n  mx_s = SPLIT(mx_p, \"*\"),\n  mx_n = MV_COUNT(mx_s),\n  mx_f = MV_FIRST(mx_s),\n  mx_l = MV_LAST(mx_s),\n  mx_e0 = LENGTH(mx_f) + 1,\n  mx_m1 = CASE(mx_n > 2, MV_SLICE(mx_s, 1, 1), \"\"),\n  mx_e1 = CASE(mx_m1 == \"\", mx_e0, LOCATE(mx_ds, mx_m1, mx_e0) == 0, 99999, LOCATE(mx_ds, mx_m1, mx_e0) + LENGTH(mx_m1)),\n  mx_m2 = CASE(mx_n > 3, MV_SLICE(mx_s, 2, 2), \"\"),\n  mx_e2 = CASE(mx_m2 == \"\", mx_e1, LOCATE(mx_ds, mx_m2, mx_e1) == 0, 99999, LOCATE(mx_ds, mx_m2, mx_e1) + LENGTH(mx_m2)),\n  mx_m3 = CASE(mx_n > 4, MV_SLICE(mx_s, 3, 3), \"\"),\n  mx_e3 = CASE(mx_m3 == \"\", mx_e2, LOCATE(mx_ds, mx_m3, mx_e2) == 0, 99999, LOCATE(mx_ds, mx_m3, mx_e2) + LENGTH(mx_m3)),\n  mx_m = CASE(mx_n == 1, mx_ds == mx_p, mx_n > 5, false, STARTS_WITH(mx_ds, mx_f) AND ENDS_WITH(mx_ds, mx_l) AND mx_e3 <= LENGTH(mx_ds) - LENGTH(mx_l) + 1),\n  mx_hit = COALESCE(mx_m AND NOT source.is_exclusion, false),\n  mx_ex = COALESCE(mx_m AND source.is_exclusion, false)\n| INLINE STATS mx_blocked = MAX(mx_ex) BY run.id, rule.id\n| WHERE ?ds == \"(all)\" OR (mx_hit AND NOT mx_blocked)\n| DROP mx_*\n| WHERE rule.threat.tactic.name IS NOT NULL\n| KEEP rule.id, rule.threat.tactic.name\n| MV_EXPAND rule.threat.tactic.name\n| STATS `Rules` = COUNT_DISTINCT(rule.id) BY `Tactic` = rule.threat.tactic.name\n| SORT `Rules` DESC, `Tactic` ASC\n| LIMIT 15"
+                },
+                "x": {
+                  "column": "Tactic"
+                },
+                "y": [
+                  {
+                    "column": "Rules"
+                  }
+                ]
+              }
+            ],
+            "description": "A rule mapped to several tactics counts once for each, so the bars can add up to more than the rule count. Rules with no tactic are left out."
+          }
+        },
+        {
+          "type": "vis",
+          "id": "rules-by-coverage",
+          "grid": {
+            "x": 24,
+            "y": 10,
+            "w": 12,
+            "h": 10
+          },
+          "config": {
+            "type": "pie",
+            "title": "Enabled Rules by Data Coverage",
+            "data_source": {
+              "type": "esql",
+              "query": "FROM security-rule-inventory-default\n| WHERE @timestamp > ?_tstart AND @timestamp <= ?_tend\n| LOOKUP JOIN security-rule-inventory-failures ON run.id\n| WHERE failure.failed_at IS NULL\n| DROP failure.*\n| INLINE STATS latest = MAX(run.started_at) BY run.space_id\n| WHERE run.started_at == latest\n| EVAL mx_ds = TO_LOWER(?ds),\n  mx_p = CASE(source.is_exclusion, SUBSTRING(source.pattern, 2), source.pattern),\n  mx_s = SPLIT(mx_p, \"*\"),\n  mx_n = MV_COUNT(mx_s),\n  mx_f = MV_FIRST(mx_s),\n  mx_l = MV_LAST(mx_s),\n  mx_e0 = LENGTH(mx_f) + 1,\n  mx_m1 = CASE(mx_n > 2, MV_SLICE(mx_s, 1, 1), \"\"),\n  mx_e1 = CASE(mx_m1 == \"\", mx_e0, LOCATE(mx_ds, mx_m1, mx_e0) == 0, 99999, LOCATE(mx_ds, mx_m1, mx_e0) + LENGTH(mx_m1)),\n  mx_m2 = CASE(mx_n > 3, MV_SLICE(mx_s, 2, 2), \"\"),\n  mx_e2 = CASE(mx_m2 == \"\", mx_e1, LOCATE(mx_ds, mx_m2, mx_e1) == 0, 99999, LOCATE(mx_ds, mx_m2, mx_e1) + LENGTH(mx_m2)),\n  mx_m3 = CASE(mx_n > 4, MV_SLICE(mx_s, 3, 3), \"\"),\n  mx_e3 = CASE(mx_m3 == \"\", mx_e2, LOCATE(mx_ds, mx_m3, mx_e2) == 0, 99999, LOCATE(mx_ds, mx_m3, mx_e2) + LENGTH(mx_m3)),\n  mx_m = CASE(mx_n == 1, mx_ds == mx_p, mx_n > 5, false, STARTS_WITH(mx_ds, mx_f) AND ENDS_WITH(mx_ds, mx_l) AND mx_e3 <= LENGTH(mx_ds) - LENGTH(mx_l) + 1),\n  mx_hit = COALESCE(mx_m AND NOT source.is_exclusion, false),\n  mx_ex = COALESCE(mx_m AND source.is_exclusion, false)\n| INLINE STATS mx_blocked = MAX(mx_ex) BY run.id, rule.id\n| WHERE ?ds == \"(all)\" OR (mx_hit AND NOT mx_blocked)\n| DROP mx_*\n| STATS max_docs = MAX(source.doc_count) WHERE source.is_exclusion == false, none_docs = COUNT(*) WHERE source.kind == \"none\" BY rule.id\n| EVAL `Coverage` = CASE(none_docs > 0, \"No index pattern\", max_docs > 0, \"With data\", max_docs == 0, \"Zero data\", \"Not counted\")\n| STATS `Rules` = COUNT() BY `Coverage`\n| SORT `Rules` DESC"
+            },
+            "metrics": [
+              {
+                "column": "Rules"
+              }
+            ],
+            "group_by": [
+              {
+                "column": "Coverage"
+              }
+            ],
+            "styling": {
+              "donut_hole": "m"
+            },
+            "description": "With data: at least one index pattern had documents in the count window. Zero data: every counted index pattern had 0. No index pattern: for example machine learning rules. Not counted: no count succeeded, or counts were not collected. Exclusion patterns are ignored."
+          }
+        },
+        {
+          "type": "vis",
+          "id": "rules-by-source-kind",
+          "grid": {
+            "x": 36,
+            "y": 10,
+            "w": 12,
+            "h": 10
+          },
+          "config": {
+            "type": "pie",
+            "title": "Enabled Rules by Pattern Source",
+            "data_source": {
+              "type": "esql",
+              "query": "FROM security-rule-inventory-default\n| WHERE @timestamp > ?_tstart AND @timestamp <= ?_tend\n| LOOKUP JOIN security-rule-inventory-failures ON run.id\n| WHERE failure.failed_at IS NULL\n| DROP failure.*\n| INLINE STATS latest = MAX(run.started_at) BY run.space_id\n| WHERE run.started_at == latest\n| EVAL mx_ds = TO_LOWER(?ds),\n  mx_p = CASE(source.is_exclusion, SUBSTRING(source.pattern, 2), source.pattern),\n  mx_s = SPLIT(mx_p, \"*\"),\n  mx_n = MV_COUNT(mx_s),\n  mx_f = MV_FIRST(mx_s),\n  mx_l = MV_LAST(mx_s),\n  mx_e0 = LENGTH(mx_f) + 1,\n  mx_m1 = CASE(mx_n > 2, MV_SLICE(mx_s, 1, 1), \"\"),\n  mx_e1 = CASE(mx_m1 == \"\", mx_e0, LOCATE(mx_ds, mx_m1, mx_e0) == 0, 99999, LOCATE(mx_ds, mx_m1, mx_e0) + LENGTH(mx_m1)),\n  mx_m2 = CASE(mx_n > 3, MV_SLICE(mx_s, 2, 2), \"\"),\n  mx_e2 = CASE(mx_m2 == \"\", mx_e1, LOCATE(mx_ds, mx_m2, mx_e1) == 0, 99999, LOCATE(mx_ds, mx_m2, mx_e1) + LENGTH(mx_m2)),\n  mx_m3 = CASE(mx_n > 4, MV_SLICE(mx_s, 3, 3), \"\"),\n  mx_e3 = CASE(mx_m3 == \"\", mx_e2, LOCATE(mx_ds, mx_m3, mx_e2) == 0, 99999, LOCATE(mx_ds, mx_m3, mx_e2) + LENGTH(mx_m3)),\n  mx_m = CASE(mx_n == 1, mx_ds == mx_p, mx_n > 5, false, STARTS_WITH(mx_ds, mx_f) AND ENDS_WITH(mx_ds, mx_l) AND mx_e3 <= LENGTH(mx_ds) - LENGTH(mx_l) + 1),\n  mx_hit = COALESCE(mx_m AND NOT source.is_exclusion, false),\n  mx_ex = COALESCE(mx_m AND source.is_exclusion, false)\n| INLINE STATS mx_blocked = MAX(mx_ex) BY run.id, rule.id\n| WHERE ?ds == \"(all)\" OR (mx_hit AND NOT mx_blocked)\n| DROP mx_*\n| STATS `Rules` = COUNT_DISTINCT(rule.id) BY `Pattern source` = source.kind\n| SORT `Rules` DESC"
+            },
+            "metrics": [
+              {
+                "column": "Rules"
+              }
+            ],
+            "group_by": [
+              {
+                "column": "Pattern source"
+              }
+            ],
+            "styling": {
+              "donut_hole": "m"
+            },
+            "description": "Where the rule's index patterns come from. index_pattern: its index list. data_view: a data view. esql: the FROM clause of its ES|QL query. none: no index pattern, for example machine learning rules."
+          }
+        },
+        {
+          "type": "vis",
+          "id": "zero-data-rules-table",
+          "grid": {
+            "x": 0,
+            "y": 20,
+            "w": 48,
+            "h": 14
+          },
+          "config": {
+            "type": "data_table",
+            "title": "Zero-Data Rules (Every Index Pattern Has 0 Documents)",
+            "data_source": {
+              "type": "esql",
+              "query": "FROM security-rule-inventory-default\n| WHERE @timestamp > ?_tstart AND @timestamp <= ?_tend\n| LOOKUP JOIN security-rule-inventory-failures ON run.id\n| WHERE failure.failed_at IS NULL\n| DROP failure.*\n| INLINE STATS latest = MAX(run.started_at) BY run.space_id\n| WHERE run.started_at == latest\n| EVAL mx_ds = TO_LOWER(?ds),\n  mx_p = CASE(source.is_exclusion, SUBSTRING(source.pattern, 2), source.pattern),\n  mx_s = SPLIT(mx_p, \"*\"),\n  mx_n = MV_COUNT(mx_s),\n  mx_f = MV_FIRST(mx_s),\n  mx_l = MV_LAST(mx_s),\n  mx_e0 = LENGTH(mx_f) + 1,\n  mx_m1 = CASE(mx_n > 2, MV_SLICE(mx_s, 1, 1), \"\"),\n  mx_e1 = CASE(mx_m1 == \"\", mx_e0, LOCATE(mx_ds, mx_m1, mx_e0) == 0, 99999, LOCATE(mx_ds, mx_m1, mx_e0) + LENGTH(mx_m1)),\n  mx_m2 = CASE(mx_n > 3, MV_SLICE(mx_s, 2, 2), \"\"),\n  mx_e2 = CASE(mx_m2 == \"\", mx_e1, LOCATE(mx_ds, mx_m2, mx_e1) == 0, 99999, LOCATE(mx_ds, mx_m2, mx_e1) + LENGTH(mx_m2)),\n  mx_m3 = CASE(mx_n > 4, MV_SLICE(mx_s, 3, 3), \"\"),\n  mx_e3 = CASE(mx_m3 == \"\", mx_e2, LOCATE(mx_ds, mx_m3, mx_e2) == 0, 99999, LOCATE(mx_ds, mx_m3, mx_e2) + LENGTH(mx_m3)),\n  mx_m = CASE(mx_n == 1, mx_ds == mx_p, mx_n > 5, false, STARTS_WITH(mx_ds, mx_f) AND ENDS_WITH(mx_ds, mx_l) AND mx_e3 <= LENGTH(mx_ds) - LENGTH(mx_l) + 1),\n  mx_hit = COALESCE(mx_m AND NOT source.is_exclusion, false),\n  mx_ex = COALESCE(mx_m AND source.is_exclusion, false)\n| INLINE STATS mx_blocked = MAX(mx_ex) BY run.id, rule.id\n| WHERE ?ds == \"(all)\" OR (mx_hit AND NOT mx_blocked)\n| DROP mx_*\n| WHERE source.kind != \"none\" AND source.is_exclusion == false AND source.count_status == \"ok\"\n| STATS max_docs = MAX(source.doc_count), patterns = VALUES(source.pattern) BY `Rule` = rule.name.keyword, `Type` = rule.type, `Severity` = rule.severity, `Interval` = rule.interval, rule.id\n| WHERE max_docs == 0\n| EVAL `Patterns` = MV_CONCAT(MV_SORT(patterns), \", \"), sev_rank = CASE(`Severity` == \"critical\", 0, `Severity` == \"high\", 1, `Severity` == \"medium\", 2, 3)\n| SORT sev_rank ASC, `Type` ASC, `Rule` ASC\n| KEEP `Rule`, `Type`, `Severity`, `Interval`, `Patterns`\n| LIMIT 1000"
+            },
+            "rows": [
+              {
+                "column": "Rule"
+              },
+              {
+                "column": "Type"
+              },
+              {
+                "column": "Severity",
+                "apply_color_to": "badge",
+                "color": {
+                  "mode": "categorical",
+                  "palette": "severity",
+                  "mapping": [
+                    {
+                      "values": [
+                        "low"
+                      ],
+                      "color": {
+                        "type": "color_code",
+                        "value": "#24C292"
+                      }
+                    },
+                    {
+                      "values": [
+                        "medium"
+                      ],
+                      "color": {
+                        "type": "color_code",
+                        "value": "#FCD883"
+                      }
+                    },
+                    {
+                      "values": [
+                        "high"
+                      ],
+                      "color": {
+                        "type": "color_code",
+                        "value": "#FF995E"
+                      }
+                    },
+                    {
+                      "values": [
+                        "critical"
+                      ],
+                      "color": {
+                        "type": "color_code",
+                        "value": "#EE4C48"
+                      }
+                    }
+                  ]
+                }
+              }
+            ],
+            "metrics": [
+              {
+                "column": "Interval"
+              },
+              {
+                "column": "Patterns"
+              }
+            ],
+            "description": "Exclusion patterns and failed counts are ignored. Data older than the count window is not checked. Patterns lists only the counted index patterns. Sorted by severity, type, then name."
+          }
+        }
+      ]
+    },
+    {
+      "title": "Trending: All Runs",
+      "collapsed": false,
+      "grid": {
+        "y": 4
+      },
+      "panels": [
+        {
+          "type": "markdown",
+          "id": "trending-guide",
+          "grid": {
+            "x": 0,
+            "y": 0,
+            "w": 48,
+            "h": 4
+          },
+          "config": {
+            "content": "### Trending\n\nThese panels include every completed run in the time window, one bar per run. Widen the time picker to see drift: rules added or removed, and patterns gaining or losing data. Runs from all spaces appear side by side, so select a **Space** to follow one space."
+          }
+        },
+        {
+          "type": "vis",
+          "id": "rules-per-run",
+          "grid": {
+            "x": 0,
+            "y": 4,
+            "w": 24,
+            "h": 10
+          },
+          "config": {
+            "type": "xy",
+            "title": "Rules per Run",
+            "axis": {
+              "x": {
+                "scale": "temporal",
+                "domain": {
+                  "type": "fit",
+                  "rounding": false
+                },
+                "title": {
+                  "visible": false
+                }
+              },
+              "y": {
+                "title": {
+                  "visible": false
+                }
+              }
+            },
+            "legend": {
+              "position": "bottom",
+              "layout": {
+                "type": "grid"
+              },
+              "visibility": "visible",
+              "statistics": [
+                "last_non_null_value",
+                "min",
+                "max"
+              ]
+            },
+            "layers": [
+              {
+                "type": "bar",
+                "data_source": {
+                  "type": "esql",
+                  "query": "FROM security-rule-inventory-default\n| WHERE @timestamp > ?_tstart AND @timestamp <= ?_tend\n| LOOKUP JOIN security-rule-inventory-failures ON run.id\n| WHERE failure.failed_at IS NULL\n| DROP failure.*\n| EVAL mx_ds = TO_LOWER(?ds),\n  mx_p = CASE(source.is_exclusion, SUBSTRING(source.pattern, 2), source.pattern),\n  mx_s = SPLIT(mx_p, \"*\"),\n  mx_n = MV_COUNT(mx_s),\n  mx_f = MV_FIRST(mx_s),\n  mx_l = MV_LAST(mx_s),\n  mx_e0 = LENGTH(mx_f) + 1,\n  mx_m1 = CASE(mx_n > 2, MV_SLICE(mx_s, 1, 1), \"\"),\n  mx_e1 = CASE(mx_m1 == \"\", mx_e0, LOCATE(mx_ds, mx_m1, mx_e0) == 0, 99999, LOCATE(mx_ds, mx_m1, mx_e0) + LENGTH(mx_m1)),\n  mx_m2 = CASE(mx_n > 3, MV_SLICE(mx_s, 2, 2), \"\"),\n  mx_e2 = CASE(mx_m2 == \"\", mx_e1, LOCATE(mx_ds, mx_m2, mx_e1) == 0, 99999, LOCATE(mx_ds, mx_m2, mx_e1) + LENGTH(mx_m2)),\n  mx_m3 = CASE(mx_n > 4, MV_SLICE(mx_s, 3, 3), \"\"),\n  mx_e3 = CASE(mx_m3 == \"\", mx_e2, LOCATE(mx_ds, mx_m3, mx_e2) == 0, 99999, LOCATE(mx_ds, mx_m3, mx_e2) + LENGTH(mx_m3)),\n  mx_m = CASE(mx_n == 1, mx_ds == mx_p, mx_n > 5, false, STARTS_WITH(mx_ds, mx_f) AND ENDS_WITH(mx_ds, mx_l) AND mx_e3 <= LENGTH(mx_ds) - LENGTH(mx_l) + 1),\n  mx_hit = COALESCE(mx_m AND NOT source.is_exclusion, false),\n  mx_ex = COALESCE(mx_m AND source.is_exclusion, false)\n| INLINE STATS mx_blocked = MAX(mx_ex) BY run.id, rule.id\n| WHERE ?ds == \"(all)\" OR (mx_hit AND NOT mx_blocked)\n| DROP mx_*\n| STATS `Enabled rules` = COUNT_DISTINCT(rule.id), `Rules with data` = COUNT_DISTINCT(rule.id) WHERE source.has_data == true AND source.is_exclusion == false, counted = COUNT(source.count_status) BY `Run` = run.started_at\n| EVAL `Rules with data` = CASE(counted > 0, `Rules with data`, NULL)\n| DROP counted\n| SORT `Run` ASC"
+                },
+                "x": {
+                  "column": "Run"
+                },
+                "y": [
+                  {
+                    "column": "Enabled rules"
+                  },
+                  {
+                    "column": "Rules with data"
+                  }
+                ]
+              }
+            ],
+            "description": "Shows runs from every space unless you select a Space. A missing Rules with data bar means the run is from before document counts were collected."
+          }
+        },
+        {
+          "type": "vis",
+          "id": "patterns-per-run",
+          "grid": {
+            "x": 24,
+            "y": 4,
+            "w": 24,
+            "h": 10
+          },
+          "config": {
+            "type": "xy",
+            "title": "Index Patterns per Run",
+            "axis": {
+              "x": {
+                "scale": "temporal",
+                "domain": {
+                  "type": "fit",
+                  "rounding": false
+                },
+                "title": {
+                  "visible": false
+                }
+              },
+              "y": {
+                "title": {
+                  "visible": false
+                }
+              }
+            },
+            "legend": {
+              "position": "bottom",
+              "layout": {
+                "type": "grid"
+              },
+              "visibility": "visible",
+              "statistics": [
+                "last_non_null_value",
+                "min",
+                "max"
+              ]
+            },
+            "layers": [
+              {
+                "type": "bar",
+                "data_source": {
+                  "type": "esql",
+                  "query": "FROM security-rule-inventory-default\n| WHERE @timestamp > ?_tstart AND @timestamp <= ?_tend\n| LOOKUP JOIN security-rule-inventory-failures ON run.id\n| WHERE failure.failed_at IS NULL\n| DROP failure.*\n| EVAL mx_ds = TO_LOWER(?ds),\n  mx_p = CASE(source.is_exclusion, SUBSTRING(source.pattern, 2), source.pattern),\n  mx_s = SPLIT(mx_p, \"*\"),\n  mx_n = MV_COUNT(mx_s),\n  mx_f = MV_FIRST(mx_s),\n  mx_l = MV_LAST(mx_s),\n  mx_e0 = LENGTH(mx_f) + 1,\n  mx_m1 = CASE(mx_n > 2, MV_SLICE(mx_s, 1, 1), \"\"),\n  mx_e1 = CASE(mx_m1 == \"\", mx_e0, LOCATE(mx_ds, mx_m1, mx_e0) == 0, 99999, LOCATE(mx_ds, mx_m1, mx_e0) + LENGTH(mx_m1)),\n  mx_m2 = CASE(mx_n > 3, MV_SLICE(mx_s, 2, 2), \"\"),\n  mx_e2 = CASE(mx_m2 == \"\", mx_e1, LOCATE(mx_ds, mx_m2, mx_e1) == 0, 99999, LOCATE(mx_ds, mx_m2, mx_e1) + LENGTH(mx_m2)),\n  mx_m3 = CASE(mx_n > 4, MV_SLICE(mx_s, 3, 3), \"\"),\n  mx_e3 = CASE(mx_m3 == \"\", mx_e2, LOCATE(mx_ds, mx_m3, mx_e2) == 0, 99999, LOCATE(mx_ds, mx_m3, mx_e2) + LENGTH(mx_m3)),\n  mx_m = CASE(mx_n == 1, mx_ds == mx_p, mx_n > 5, false, STARTS_WITH(mx_ds, mx_f) AND ENDS_WITH(mx_ds, mx_l) AND mx_e3 <= LENGTH(mx_ds) - LENGTH(mx_l) + 1),\n  mx_hit = COALESCE(mx_m AND NOT source.is_exclusion, false),\n  mx_ex = COALESCE(mx_m AND source.is_exclusion, false)\n| INLINE STATS mx_blocked = MAX(mx_ex) BY run.id, rule.id\n| WHERE ?ds == \"(all)\" OR (mx_hit AND NOT mx_blocked)\n| DROP mx_*\n| STATS `Patterns` = COUNT_DISTINCT(source.pattern), `Patterns with data` = COUNT_DISTINCT(source.pattern) WHERE source.has_data == true AND source.is_exclusion == false, counted = COUNT(source.count_status) BY `Run` = run.started_at\n| EVAL `Patterns with data` = CASE(counted > 0, `Patterns with data`, NULL)\n| DROP counted\n| SORT `Run` ASC"
+                },
+                "x": {
+                  "column": "Run"
+                },
+                "y": [
+                  {
+                    "column": "Patterns"
+                  },
+                  {
+                    "column": "Patterns with data"
+                  }
+                ]
+              }
+            ],
+            "description": "Patterns includes exclusion patterns. Patterns with data does not. Shows runs from every space unless you select a Space. A missing Patterns with data bar means the run is from before document counts were collected."
+          }
+        },
+        {
+          "type": "vis",
+          "id": "runs-table",
+          "grid": {
+            "x": 0,
+            "y": 14,
+            "w": 48,
+            "h": 10
+          },
+          "config": {
+            "type": "data_table",
+            "title": "Inventory Runs",
+            "data_source": {
+              "type": "esql",
+              "query": "FROM security-rule-inventory-default\n| WHERE @timestamp > ?_tstart AND @timestamp <= ?_tend\n| LOOKUP JOIN security-rule-inventory-failures ON run.id\n| STATS `Inventory docs` = COUNT(*), `Rules` = COUNT_DISTINCT(rule.id), `Patterns` = COUNT_DISTINCT(source.pattern), `Rules with data` = COUNT_DISTINCT(rule.id) WHERE source.has_data == true AND source.is_exclusion == false, counted = COUNT(source.count_status), failed_at = MAX(failure.failed_at) BY `Run started` = run.started_at, `Space` = run.space_id, `Triggered by` = run.triggered_by, `Run ID` = run.id\n| EVAL `Rules with data` = CASE(counted > 0, `Rules with data`, NULL), `Status` = CASE(failed_at IS NULL, \"Completed\", \"Failed (partial, excluded)\")\n| SORT `Run started` DESC\n| KEEP `Run started`, `Space`, `Triggered by`, `Status`, `Rules`, `Rules with data`, `Patterns`, `Inventory docs`, `Run ID`\n| LIMIT 100"
+            },
+            "rows": [
+              {
+                "column": "Run started"
+              },
+              {
+                "column": "Space"
+              },
+              {
+                "column": "Triggered by"
+              },
+              {
+                "column": "Status"
+              },
+              {
+                "column": "Run ID"
+              }
+            ],
+            "metrics": [
+              {
+                "column": "Rules"
+              },
+              {
+                "column": "Rules with data"
+              },
+              {
+                "column": "Patterns"
+              },
+              {
+                "column": "Inventory docs"
+              }
+            ],
+            "description": "Newest first, up to 100 runs, including failed ones. Failed (partial, excluded) means the run stopped after writing some documents; no other panel uses it. If Inventory docs drops on a completed run, rules were disabled. Rules with data is empty for runs from before document counts were collected."
+          }
+        },
+        {
+          "type": "markdown",
+          "id": "percolator-search-guide",
+          "grid": {
+            "x": 0,
+            "y": 24,
+            "w": 48,
+            "h": 10
+          },
+          "config": {
+            "content": "### Find rules by data source\n\nThe **Data Source or Pattern** control keeps the rules that reach the selected value. Pick `(all)` to clear it.\n\n- A **pattern** such as `logs-aws.cloudtrail-*` is matched as text. You get the rules that list it plus the rules whose patterns cover it, such as `logs-*` or `logs-aws.cloudtrail*`. Rules with a narrower pattern (for example `logs-aws.cloudtrail-default`) are not included.\n- Each rule's exclusion patterns are applied. A rule is dropped when one of its exclusions matches the selection.\n- Rules with no index pattern, such as machine learning rules, appear only under `(all)`.\n- Options come from the inventory's own patterns. The matcher accepts up to 4 `*` characters in one stored pattern.\n\nTo find every rule that would read a concrete index or data stream that is not in the control list, run a `percolate` query in Dev Tools. Take the run ID from **Latest Run per Space**. The document must include `@timestamp` (any valid value) because the inventory is a data stream:\n\n```json\nPOST security-rule-inventory-default/_search\n{ \"size\": 0,\n  \"query\": { \"bool\": { \"filter\": [\n    { \"term\": { \"run.id\": \"<run-id>\" } },\n    { \"percolate\": { \"field\": \"source.pattern_query\", \"document\": {\n      \"@timestamp\": \"2026-12-03T00:00:00Z\",\n      \"target\": { \"data_source\": \"logs-endpoint.events.process-default\" } } } } ] } },\n  \"aggs\": { \"matching_rules\": {\n    \"terms\": { \"field\": \"rule.id\", \"size\": 10000 },\n    \"aggs\": {\n      \"rule_meta\": { \"top_hits\": { \"size\": 1, \"_source\": [ \"rule.name\", \"rule.type\", \"rule.severity\" ] } },\n      \"inclusions\": { \"filter\": { \"term\": { \"source.is_exclusion\": false } } },\n      \"exclusions\": { \"filter\": { \"term\": { \"source.is_exclusion\": true } } },\n      \"keep\": { \"bucket_selector\": {\n        \"buckets_path\": { \"inc\": \"inclusions._count\", \"exc\": \"exclusions._count\" },\n        \"script\": \"params.inc > 0 && params.exc == 0\" } } } } } }\n```\n\nEach bucket is one rule. The `bucket_selector` drops rules with a matching exclusion pattern. If `sum_other_doc_count` is not 0, some rules were cut off. Raise the `terms` size."
+          }
+        }
+      ]
+    }
+  ]
+}

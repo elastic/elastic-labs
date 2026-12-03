@@ -1,0 +1,62 @@
+{
+  "index_patterns": [
+    "security-rule-inventory-failures"
+  ],
+  "priority": 600,
+  "_meta": {
+    "description": "Failed runs of the Detection Rule Pattern Inventory workflow, one document per failed execution. The dashboard joins run.id to exclude them."
+  },
+  "template": {
+    "settings": {
+      "index.mode": "lookup",
+      "index.auto_expand_replicas": "0-1"
+    },
+    "mappings": {
+      "dynamic": false,
+      "properties": {
+        "run": {
+          "properties": {
+            "id": {
+              "type": "keyword"
+            }
+          }
+        },
+        "failure": {
+          "properties": {
+            "started_at": {
+              "type": "date"
+            },
+            "failed_at": {
+              "type": "date"
+            },
+            "space_id": {
+              "type": "keyword"
+            },
+            "workflow_id": {
+              "type": "keyword"
+            },
+            "workflow_name": {
+              "type": "keyword"
+            },
+            "message": {
+              "type": "keyword",
+              "ignore_above": 4096
+            },
+            "step_name": {
+              "type": "keyword"
+            },
+            "step_id": {
+              "type": "keyword"
+            },
+            "step_execution_id": {
+              "type": "keyword"
+            },
+            "handler_execution_id": {
+              "type": "keyword"
+            }
+          }
+        }
+      }
+    }
+  }
+}

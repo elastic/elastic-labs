@@ -1,0 +1,123 @@
+{
+  "index_patterns": ["security-rule-inventory-*"],
+  "priority": 500,
+  "data_stream": {},
+  "_meta": {
+    "description": "Composable index template for the Detection Rule Pattern Inventory (one document per referenced index pattern per enabled rule).",
+    "lifecycle": "No ILM policy. To use one, add \"index.lifecycle.name\": \"<policy-name>\" to template.settings (index/ilm.json is the bundled policy), or set ilm_policy in the setup workflow."
+  },
+  "template": {
+    "settings": {
+      "index.number_of_shards": 1,
+      "index.auto_expand_replicas": "0-1",
+      "index.default_pipeline": "detection-rule-inventory"
+    },
+    "mappings": {
+      "properties": {
+        "@timestamp": { "type": "date" },
+        "run": {
+          "properties": {
+            "id": { "type": "keyword" },
+            "started_at": { "type": "date" },
+            "triggered_by": { "type": "keyword" },
+            "space_id": { "type": "keyword" }
+          }
+        },
+        "rule": {
+          "properties": {
+            "id": { "type": "keyword" },
+            "rule_id": { "type": "keyword" },
+            "name": {
+              "type": "text",
+              "fields": {
+                "keyword": { "type": "keyword", "ignore_above": 512 }
+              }
+            },
+            "type": { "type": "keyword" },
+            "severity": { "type": "keyword" },
+            "language": { "type": "keyword" },
+            "interval": { "type": "keyword" },
+            "tags": { "type": "keyword" },
+            "author": { "type": "keyword" },
+            "machine_learning_job_id": { "type": "keyword" },
+            "risk_score": { "type": "float" },
+            "version": { "type": "long" },
+            "revision": { "type": "long" },
+            "enabled": { "type": "boolean" },
+            "immutable": { "type": "boolean" },
+            "updated_at": { "type": "date" },
+            "created_at": { "type": "date" },
+            "query": { "type": "match_only_text" },
+            "threat": {
+              "type": "object",
+              "dynamic": false,
+              "properties": {
+                "framework": { "type": "keyword" },
+                "tactic": {
+                  "properties": {
+                    "id": { "type": "keyword" },
+                    "name": { "type": "keyword" },
+                    "reference": { "type": "keyword" }
+                  }
+                },
+                "technique": {
+                  "properties": {
+                    "id": { "type": "keyword" },
+                    "name": { "type": "keyword" },
+                    "reference": { "type": "keyword" },
+                    "subtechnique": {
+                      "properties": {
+                        "id": { "type": "keyword" },
+                        "name": { "type": "keyword" },
+                        "reference": { "type": "keyword" }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "related_integrations": {
+              "type": "object",
+              "dynamic": false,
+              "properties": {
+                "package": { "type": "keyword" },
+                "integration": { "type": "keyword" },
+                "version": { "type": "keyword" }
+              }
+            },
+            "required_fields": {
+              "type": "object",
+              "dynamic": false,
+              "properties": {
+                "name": { "type": "keyword" },
+                "type": { "type": "keyword" },
+                "ecs": { "type": "boolean" }
+              }
+            }
+          }
+        },
+        "source": {
+          "properties": {
+            "kind": { "type": "keyword" },
+            "pattern": { "type": "keyword" },
+            "is_exclusion": { "type": "boolean" },
+            "remote_cluster": { "type": "keyword" },
+            "data_view_id": { "type": "keyword" },
+            "data_view_title": { "type": "keyword" },
+            "pattern_query": { "type": "percolator" },
+            "doc_count": { "type": "long" },
+            "has_data": { "type": "boolean" },
+            "count_window": { "type": "keyword" },
+            "count_status": { "type": "keyword" },
+            "data_view_doc_count": { "type": "long" }
+          }
+        },
+        "target": {
+          "properties": {
+            "data_source": { "type": "keyword" }
+          }
+        }
+      }
+    }
+  }
+}
