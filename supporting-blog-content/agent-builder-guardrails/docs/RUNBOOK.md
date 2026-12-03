@@ -1,5 +1,6 @@
 # Runbook
 
+
 Scope: Elastic Stack 9.5.x self-managed and 9.6.0 on Cloud. Re-verify on any other
 version (see FINDINGS.md).
 
@@ -76,8 +77,10 @@ privileges of the user who last saved it. If that user is deactivated, the store
 key keeps working. Re-save the meter as the new owner, or toggle Enabled off and
 on, to refresh the key.
 
-Slow guards: Agent Builder waits up to 120 seconds for a pre-execution workflow,
-then ignores it and continues the run. Alert on guard runs that take more than a
+Slow guards: Agent Builder waits up to 120 seconds for a pre-execution workflow.
+The docs say it then ignores the workflow and continues the run, but on the 9.6.0
+snapshot a guard still running at 120 seconds blocked the message with "Hook
+execution timed out after 120000ms". Alert on guard runs that take more than a
 few seconds, not only on failures.
 
 Execution history: each guard execution stores the user's message as its input
@@ -90,10 +93,26 @@ Update the row in `agentbuilder-policy`, for example:
 
 ```
 PUT agentbuilder-policy/_doc/dana
-{"user":"dana","precedence":1,"blocked":false,"daily_messages":50,"daily_tokens":300000}
+{"user":"dana","precedence":2,"blocked":false,"daily_messages":50,"daily_tokens":300000}
 ```
 
 Remove a user override by deleting their row.
+
+## Give a group its own limit
+
+```
+PUT agentbuilder-policy/_doc/group-data-science
+{"group":"data-science","precedence":1,"blocked":false,"daily_messages":100,"daily_tokens":1000000}
+
+PUT _security/role/ab_group_data_science
+<body of examples/role_group_data_science.json>
+
+PUT _security/role_mapping/ab_group_data_science
+<body of examples/role_mapping_data_science.json>
+```
+
+Members pick up the role on their next login. A user row (precedence 2) still
+overrides the group row.
 
 ## Emergency: all agents are failing
 

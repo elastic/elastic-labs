@@ -1,0 +1,10 @@
+{
+  "roles": ["ab_user", "ab_group_data_science"],
+  "enabled": true,
+  "rules": {
+    "all": [
+      { "field": { "realm.name": "<saml-realm-name>" } },
+      { "field": { "groups": "<idp-group-name>" } }
+    ]
+  }
+}

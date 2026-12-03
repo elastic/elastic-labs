@@ -1,0 +1,10 @@
+{
+  "description": "Lets members of the data-science group read their group's row in agentbuilder-policy. Map the IdP group to this role with a role mapping.",
+  "indices": [
+    {
+      "names": ["agentbuilder-policy"],
+      "privileges": ["read"],
+      "query": "{\"term\":{\"group\":\"data-science\"}}"
+    }
+  ]
+}

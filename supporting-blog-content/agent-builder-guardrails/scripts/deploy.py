@@ -37,10 +37,13 @@ def load(rel):
 
 def ensure_index(name, mapping_file):
     status, _ = es("HEAD", f"/{name}", ok=(200, 404))
+    body = json.loads(load(mapping_file))
     if status == 200:
-        print(f"  index {name}: exists, left unchanged")
+        # Adds fields that are new in this version (such as policy.group); existing data is untouched.
+        es("PUT", f"/{name}/_mapping", body["mappings"])
+        print(f"  index {name}: exists, mapping brought up to date")
         return
-    es("PUT", f"/{name}", json.loads(load(mapping_file)))
+    es("PUT", f"/{name}", body)
     print(f"  index {name}: created")
 
 

@@ -105,17 +105,42 @@ The script restores the test user's policy row afterwards.
 
 ## Policy model
 
-`agentbuilder-policy` holds one row per user plus `_default`. The row with the
-highest `precedence` wins (user rows 1, `_default` 0).
+`agentbuilder-policy` holds `_default`, optional group rows and optional user
+rows. The row with the highest `precedence` wins: user rows 2, group rows 1,
+`_default` 0.
 
 | field | meaning |
 |---|---|
 | `user` | username, or `_default` |
+| `group` | group name, on group rows instead of `user` |
 | `blocked` | true disables agent access for that user |
 | `daily_messages` | allowed messages per UTC day |
 | `daily_tokens` | allowed input plus output tokens per UTC day |
 
 Change a limit by updating the row. No workflow change is needed.
+
+### Limits per group
+
+A group row applies to everyone in the group. Membership comes from
+Elasticsearch roles, so the guard needs no group list of its own:
+
+1. Add a row such as `{"group":"data-science","precedence":1,...}` (see
+   `sample-data/policy.ndjson`).
+2. Create a role that can read only that row with DLS
+   (`examples/role_group_data_science.json`).
+3. Grant the role to the group's members, usually with a role mapping from
+   your identity provider group (`examples/role_mapping_data_science.json`).
+
+The guard searches for the user's own row, `_default` and any group row. DLS
+hides group rows for groups the user isn't in. Inside the guard,
+`GET /_security/_authenticate` returns an empty `roles` list because the hook
+runs with an API key, so the guard can't filter by role name itself. The API
+key does keep the user's roles, and with them the DLS.
+
+If a user is in several groups that have rows, give those rows different
+`precedence` values, or the guard picks between them arbitrarily. Superusers
+and other roles without DLS on `agentbuilder-policy` see every group row, so
+test with a real end user.
 
 ## Rollback
 

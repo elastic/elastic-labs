@@ -1,8 +1,10 @@
 {"index":{"_index":"agentbuilder-policy","_id":"_default"}}
 {"user":"_default","precedence":0,"blocked":false,"daily_messages":20,"daily_tokens":200000}
+{"index":{"_index":"agentbuilder-policy","_id":"group-data-science"}}
+{"group":"data-science","precedence":1,"blocked":false,"daily_messages":100,"daily_tokens":1000000}
 {"index":{"_index":"agentbuilder-policy","_id":"alice"}}
-{"user":"alice","precedence":1,"blocked":false,"daily_messages":3,"daily_tokens":200000}
+{"user":"alice","precedence":2,"blocked":false,"daily_messages":3,"daily_tokens":200000}
 {"index":{"_index":"agentbuilder-policy","_id":"bob"}}
-{"user":"bob","precedence":1,"blocked":false,"daily_messages":1,"daily_tokens":5000}
+{"user":"bob","precedence":2,"blocked":false,"daily_messages":1,"daily_tokens":5000}
 {"index":{"_index":"agentbuilder-policy","_id":"carol"}}
-{"user":"carol","precedence":1,"blocked":true,"daily_messages":0,"daily_tokens":0}
+{"user":"carol","precedence":2,"blocked":true,"daily_messages":0,"daily_tokens":0}

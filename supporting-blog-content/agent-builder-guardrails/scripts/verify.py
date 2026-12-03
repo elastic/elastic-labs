@@ -94,7 +94,7 @@ def main():
         f"/agentbuilder-policy/_doc/{a.user}?refresh=true",
         {
             "user": a.user,
-            "precedence": 1,
+            "precedence": 2,
             "blocked": True,
             "daily_messages": 0,
             "daily_tokens": 0,

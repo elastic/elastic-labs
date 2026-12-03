@@ -1,1 +1,1 @@
-{"mappings":{"properties":{"user":{"type":"keyword"},"precedence":{"type":"integer"},"blocked":{"type":"boolean"},"daily_messages":{"type":"integer"},"daily_tokens":{"type":"long"}}}}
+{"mappings":{"properties":{"user":{"type":"keyword"},"group":{"type":"keyword"},"precedence":{"type":"integer"},"blocked":{"type":"boolean"},"daily_messages":{"type":"integer"},"daily_tokens":{"type":"long"}}}}

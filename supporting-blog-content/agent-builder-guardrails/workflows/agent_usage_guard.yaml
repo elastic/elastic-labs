@@ -3,7 +3,9 @@ name: agent_usage_guard
 description: >-
   Pre-execution guard for Agent Builder. Blocks a message when the sender is on
   the block list or is over their daily message or token quota. Quotas come from
-  agentbuilder-policy (per-user row, else the _default row). Usage comes from
+  agentbuilder-policy: the user's own row, else a row for one of their groups,
+  else the _default row. Group rows are visible only to members, through DLS
+  on each group's role. Usage comes from
   agentbuilder-usage (message rows, written here) and agentbuilder-tokens
   (token rows, written by agent_usage_meter).
 enabled: true
@@ -37,10 +39,14 @@ steps:
       sort:
         - precedence: desc
       query:
-        terms:
-          user:
-            - "{{ steps.whoami.output.username }}"
-            - "_default"
+        bool:
+          should:
+            - terms:
+                user:
+                  - "{{ steps.whoami.output.username }}"
+                  - "_default"
+            - exists:
+                field: group
 
   - name: get_usage
     type: elasticsearch.request

@@ -46,9 +46,10 @@ version before relying on any row marked "differs".
 - Title generation inflates trace-based token totals relative to the per-round
   `model_usage` figure. Trace totals are closer to the provider bill.
 - The guard fails closed. A missing index, missing privilege, or a disabled or
-  deleted workflow blocks every message to every agent in the space. A slow guard
-  fails open: per the docs, a pre-execution workflow still running after 120
-  seconds is ignored and the run continues (not tested here).
+  deleted workflow blocks every message to every agent in the space. The docs say
+  a pre-execution workflow still running after 120 seconds is ignored and the run
+  continues. On the 9.6.0 snapshot (2026-12-03) it blocked the run instead; see
+  the snapshot section below.
 
 ## Observed on 9.6.0-SNAPSHOT (Docker, mock model, 2026-12-03)
 
@@ -77,9 +78,10 @@ and the ES|QL LOOKUP JOIN alternative.
 ## Observed on 9.6.0 (Elastic Cloud, real models, one non-default space)
 
 - `agentBuilder:tracing:includeUserData` puts `attributes.user.name` and
-  `attributes.user.id` on the root `invoke_agent` span. The older
-  `includeRealNames` and `includeRealIds` settings are not needed. Message text is
-  captured by a different setting, `includeUserPrompts`.
+  `attributes.user.id` on the root `invoke_agent` span only, not on the `chat`
+  spans that carry token counts. Message text is captured by a different setting,
+  `includeUserPrompts`. The meter still needs `includeRealIds` (see the snapshot
+  section below).
 - Pre-execution workflows are set per space with
   `agentBuilder:prePromptWorkflowIds`, in order. Use the route
   `/s/<space>/internal/kibana/settings` for a non-default space.
@@ -96,3 +98,26 @@ and the ES|QL LOOKUP JOIN alternative.
 - The daily token cap tends to trip before the message cap during rehearsal,
   because every model call counts. Raise `daily_tokens` for rehearsal users.
 - Not tested: `settings.run_as` service accounts, the Anonymization feature.
+
+## Observed on 9.6.0 and 9.7.0 snapshots (2026-12-03)
+
+- With `agentBuilder:tracing:includeRealIds` off, `gen_ai.conversation.id` on the
+  spans is a 16-character hash. The meter then writes its row with an empty
+  `user.name`. `deploy.py --enable-tracing` turns the setting on.
+- Model-call spans are named `chat <model>`, such as `chat gpt-4o`. The meter
+  matches `chat *`.
+- A blocked first message is stored as a conversation, so its title tokens are
+  metered to the sender. This differs from 9.5.6 and the 9.6.0 Cloud run above.
+- Blocked runs return HTTP 500 from the converse API, with the abort text in
+  `message`. Executions show `triggeredBy: agent-builder-hook`.
+- `{{ now }}` still renders a JavaScript date string. `elasticsearch.search`
+  passes `aggs` through.
+- Inside a pre-execution workflow, `GET /_security/_authenticate` returns the
+  sender's `username` but an empty `roles` list, because the hook runs with an
+  API key (`authentication_type: api_key`). DLS from the user's roles still
+  applies, which is what group rows in `agentbuilder-policy` rely on.
+- A pre-execution workflow still running after 120 seconds blocked the run with
+  HTTP 500 and "Hook execution timed out after 120000ms", both with one long
+  `wait` step and with a `foreach` of short waits. The docs say the run
+  continues. A failing step and a missing-privilege error also block the run, and
+  a skipped last step lets the message through, as documented.
