@@ -4,7 +4,7 @@ Supporting code for the Elastic Security Labs article "Which detection rules hav
 
 An Elastic Workflow reads every enabled detection rule in a Kibana space, writes one document per rule and index pattern to the `security-rule-inventory-default` data stream, and counts the documents behind each pattern. You can then ask which enabled rules have no data, and which rules read a given data stream.
 
-Tested on Elastic Stack 9.5.6.
+Tested on Elastic Stack 9.4.8 and 9.5.6. On 9.4, read [Kibana 9.4](#kibana-94) first.
 
 ## Contents
 
@@ -14,13 +14,13 @@ Tested on Elastic Stack 9.5.6.
 | `workflows/detection-rule-inventory-setup.yaml` | Manual setup workflow. Creates the ingest pipeline, index template, data stream, failure lookup index, data view and, optionally, the ILM policy. |
 | `workflows/detection-rule-inventory-failure-log.yaml` | Runs on `workflows.failed` and records failed inventory runs, so the dashboard can leave partial runs out. |
 | `index/` | The same Elasticsearch assets as JSON, if you prefer to create them yourself. |
-| `dashboard/` | The Kibana dashboard and data view, as Dashboards API and Data Views API bodies. |
+| `dashboard/` | The Kibana dashboard and data view, as Dashboards API and Data Views API bodies. `detection-rule-inventory-dashboard-9.4.json` is the same dashboard for Kibana 9.4. |
 | `queries/README.md` | ES\|QL and Query DSL examples, including the percolator lookup with exclusions. |
 | `sample-data/inventory-docs.ndjson` | Three example inventory documents, to try the queries before a real run. |
 
 ## Requirements
 
-- Elastic Stack 9.5 or later, with Elastic Workflows [turned on](https://www.elastic.co/docs/explore-analyze/workflows/get-started/setup) and a subscription that includes it.
+- Elastic Stack 9.4 or later, with Elastic Workflows [turned on](https://www.elastic.co/docs/explore-analyze/workflows/get-started/setup) and a subscription that includes it.
 - In the space you inventory, Kibana privileges `Analytics > Workflows` (All to save, Read and Execute to run), `Security > Detection & Response: Read` and `Management > Data Views: Read`.
 - Elasticsearch privileges `create_doc` and `view_index_metadata` on `security-rule-inventory-*`, `read` on the index patterns your rules use, and the `read_pipeline` cluster privilege.
 
@@ -46,6 +46,30 @@ curl -X PUT "<kibana-url>/api/dashboards/detection-rule-pattern-inventory" \
 ```
 
 The setup workflow also creates the data view, so the first request returns a conflict if you already ran setup. That is fine.
+
+## Kibana 9.4
+
+The workflows run on 9.4 as they are. Two files need a small change for the 9.4 editor and Dashboards API.
+
+The 9.4 workflow editor expects workflow inputs at the top level, while 9.5 expects them under the manual trigger. Pasted as is, `workflows/detection-rule-inventory.yaml` shows "Property inputs is not allowed" in the 9.4 editor, and the enable switch stays off until the error is fixed. Delete the `inputs:` block under `- type: manual` and add this above `triggers:`:
+
+```yaml
+inputs:
+  - name: space_id
+    type: string
+    default: "default"
+  - name: dry_run
+    type: boolean
+    default: false
+  - name: count_window
+    type: string
+    default: "24h"
+    description: "Time window for _count requests: all, or a number followed by s, m, h, d, w, or y (for example 24h or 7d)."
+```
+
+The setup and failure log workflows need no change.
+
+For the dashboard, send `dashboard/detection-rule-inventory-dashboard-9.4.json` instead of `detection-rule-inventory-dashboard.json`. Its controls read values from the `security-rule-inventory-default` data view rather than from ES|QL, and its metric panels leave out the `density` setting, which 9.4 does not accept. The panels and queries are the same.
 
 ## Try the queries with sample data
 

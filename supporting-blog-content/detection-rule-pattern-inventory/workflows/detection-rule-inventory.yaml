@@ -53,6 +53,9 @@ consts:
   target_index_template: "security-rule-inventory"
   target_pipeline: "detection-rule-inventory"
 
+# Inputs sit under the manual trigger, where the Kibana 9.5 editor requires them. The 9.4
+# editor expects them at the top level instead, as a list (inputs: - name: space_id ...),
+# and shows "Property inputs is not allowed" until they move. Runs work either way.
 triggers:
   - type: scheduled
     with:
@@ -218,8 +221,8 @@ steps:
       dv_docs: []
       count_body: "${{ steps.build_count_body.output }}"
       # Cross-page caches: normalised pattern -> {count, status}, data_view_id -> {count, status}.
-      pattern_counts: {}
-      dv_counts: {}
+      pattern_counts: "${{ '{}' | json_parse }}"
+      dv_counts: "${{ '{}' | json_parse }}"
       total_count_requests: 0
       total_count_errors: 0
 
@@ -381,7 +384,7 @@ steps:
               ri: "${{ item.ri }}"
               source:
                 kind: "index_pattern"
-                pattern: "{{ pat }}"
+                pattern: "{{ pat | default: '' }}"
 
       - name: flatten_index_pattern_docs
         type: data.concat
@@ -434,7 +437,7 @@ steps:
                       kind: "data_view"
                       pattern: "{{ item.cleaned }}"
                       data_view_id: "{{ foreach.item.src_data_view_id }}"
-                      data_view_title: "{{ steps.match_dv.output.item.title }}"
+                      data_view_title: "{{ steps.match_dv.output.item.title | default: '' }}"
 
               - name: append_dv_docs
                 type: data.set
@@ -727,8 +730,8 @@ steps:
               started_at: "{{ execution.startedAt | date: '%Y-%m-%dT%H:%M:%S.%LZ' }}"
               triggered_by: "{{ execution.triggeredBy }}"
               space_id: "{{ variables.space_id }}"
-            rule: "${{ steps.classify_rules.output[item.ri].rule }}"
-            source: "${{ steps.build_page_sources.output[index] }}"
+            rule: "${{ steps.classify_rules.output | slice: item.ri | map: 'rule' | first }}"
+            source: "${{ steps.build_page_sources.output | slice: index | first }}"
 
       - name: page_stats
         type: data.set
