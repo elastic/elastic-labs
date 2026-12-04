@@ -71,9 +71,11 @@ version before relying on any row marked "differs".
 
 ## Not tested
 
-9.6 and later, Serverless, ECK and ECE, multiple spaces, concurrency, load,
-real LLM connectors (a mock was used), the 500-conversation cap in the meter,
-and the ES|QL LOOKUP JOIN alternative.
+Release builds after 9.6.0 (9.7 was tested on a snapshot only, below),
+Serverless, ECK and ECE, multiple spaces, concurrency, load, the
+500-conversation cap in the meter, and the ES|QL LOOKUP JOIN alternative.
+The 9.5.6 and snapshot runs used a mock model; the 9.6.0 Cloud run below used
+real models.
 
 ## Observed on 9.6.0 (Elastic Cloud, real models, one non-default space)
 
