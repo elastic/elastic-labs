@@ -1,0 +1,46 @@
+# Real user monitoring lab: three copies of Bean Box, one per collection setup,
+# behind nginx (the /otlp reverse proxy) and an EDOT Collector that writes to Elasticsearch.
+x-app: &app
+  build: ./app
+  restart: unless-stopped
+  environment: &appenv
+    CHAOS_TOKEN: ${CHAOS_TOKEN:-local-dev-token}
+    OTEL_SERVICE_NAME: bean-box-api
+    OTEL_EXPORTER_OTLP_ENDPOINT: http://collector:4318
+    OTEL_EXPORTER_OTLP_HEADERS: Authorization=Bearer ${COLLECTOR_TOKEN}
+    OTEL_RESOURCE_ATTRIBUTES: deployment.environment.name=lab
+    OTEL_METRICS_EXPORTER: none
+
+services:
+  app-full:
+    <<: *app
+    environment: { <<: *appenv, RUM_MODE: full }
+  app-sampled:
+    <<: *app
+    environment: { <<: *appenv, RUM_MODE: sampled, RUM_SAMPLE_RATE: "0.1" }
+  app-lean:
+    <<: *app
+    environment: { <<: *appenv, RUM_MODE: lean }
+
+  proxy:
+    image: nginx:1.29-alpine
+    restart: unless-stopped
+    ports: ["8081:8081", "8082:8082", "8083:8083"]
+    environment:
+      COLLECTOR_TOKEN: ${COLLECTOR_TOKEN}
+      NGINX_ENVSUBST_FILTER: COLLECTOR_TOKEN
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/templates/default.conf.template:ro
+      - ./logs:/var/log/nginx
+    depends_on: [app-full, app-sampled, app-lean, collector]
+
+  collector:
+    image: docker.elastic.co/elastic-agent/elastic-otel-collector:${EDOT_COLLECTOR_VERSION:-9.5.7}
+    restart: unless-stopped
+    command: ["--config", "/etc/otel.yml"]
+    environment:
+      ES_URL: ${ES_URL}
+      ES_API_KEY: ${ES_API_KEY}
+      COLLECTOR_TOKEN: ${COLLECTOR_TOKEN}
+    volumes:
+      - ./collector/otel.yml:/etc/otel.yml:ro

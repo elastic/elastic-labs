@@ -1,0 +1,51 @@
+extensions:
+  bearertokenauth:
+    token: ${env:COLLECTOR_TOKEN}
+
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: 0.0.0.0:4318
+        auth:
+          authenticator: bearertokenauth
+
+processors:
+  # Lab only: write each collection setup to its own data stream namespace,
+  # so storage can be measured per setup.
+  transform/namespace:
+    error_mode: ignore
+    trace_statements: &ns
+      - set(resource.attributes["data_stream.namespace"], "rumfull") where resource.attributes["service.name"] == "bean-box-web-full"
+      - set(resource.attributes["data_stream.namespace"], "rumsampled") where resource.attributes["service.name"] == "bean-box-web-sampled"
+      - set(resource.attributes["data_stream.namespace"], "rumlean") where resource.attributes["service.name"] == "bean-box-web-lean"
+      - set(resource.attributes["data_stream.namespace"], "beanboxapi") where resource.attributes["service.name"] == "bean-box-api"
+    log_statements: *ns
+    metric_statements: *ns
+
+exporters:
+  elasticsearch:
+    endpoint: ${env:ES_URL}
+    api_key: ${env:ES_API_KEY}
+    # Browsers leave the page right after an export, so answer at once. The default
+    # queue (10 requests) fills with browser exports and makes the receiver wait.
+    sending_queue:
+      queue_size: 1000
+    # No mapping setting: OpenTelemetry-native is the default, and
+    # EDOT Collector 9.5.7 and later refuse to start with mapping.mode.
+
+service:
+  extensions: [bearertokenauth]
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [transform/namespace]
+      exporters: [elasticsearch]
+    logs:
+      receivers: [otlp]
+      processors: [transform/namespace]
+      exporters: [elasticsearch]
+    metrics:
+      receivers: [otlp]
+      processors: [transform/namespace]
+      exporters: [elasticsearch]
