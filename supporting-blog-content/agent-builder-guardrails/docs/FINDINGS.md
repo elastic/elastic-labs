@@ -71,8 +71,7 @@ version before relying on any row marked "differs".
 
 ## Not tested
 
-Release builds after 9.6.0 (9.7 was tested on a snapshot only, below),
-Serverless, ECK and ECE, multiple spaces, concurrency, load, the
+The 9.6.0 release build, Serverless, ECK and ECE, multiple spaces, concurrency, load, the
 500-conversation cap in the meter, and the ES|QL LOOKUP JOIN alternative.
 The 9.5.6 and snapshot runs used a mock model; the 9.6.0 Cloud run below used
 real models.
@@ -101,7 +100,7 @@ real models.
   because every model call counts. Raise `daily_tokens` for rehearsal users.
 - Not tested: `settings.run_as` service accounts, the Anonymization feature.
 
-## Observed on 9.6.0 and 9.7.0 snapshots (2026-12-03)
+## Observed on 9.6.0 snapshots (2026-12-03 and 2026-12-04)
 
 - With `agentBuilder:tracing:includeRealIds` off, `gen_ai.conversation.id` on the
   spans is a 16-character hash. The meter then writes its row with an empty
@@ -123,3 +122,12 @@ real models.
   `wait` step and with a `foreach` of short waits. The docs say the run
   continues. A failing step and a missing-privilege error also block the run, and
   a skipped last step lets the message through, as documented.
+- Per-agent assignment: the agent API accepts pre-execution workflow IDs as
+  `configuration.workflow_ids` (9.5.6 rejected them). With the space list empty,
+  the content guard blocked messages to that agent only.
+- The agent API also accepts `configuration.post_execution_workflow_ids`. The
+  guards don't use post-execution workflows.
+- `deploy.py --attach-guardrail` attaches only the content guard, and
+  `teardown.py` leaves other attached workflows and the indices in place.
+- The title-generation model call now carries one tool (`set_title`) and still
+  receives the full message, including blocked ones.
