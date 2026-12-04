@@ -120,12 +120,14 @@ def main():
             print("Policy row for the test user removed; _default applies again.")
 
     # A user can create usage rows directly. The final pipeline must stamp the row
-    # with the writer's name and turn it into a one-message row, whatever was sent.
+    # with the writer's name and turn it into a one-message row, whatever was sent,
+    # including a literal dotted "user.name" key.
     s, d = es(
         "POST",
         "/agentbuilder-usage/_doc?refresh=true",
         {
             "user": {"name": "verify-someone-else"},
+            "user.name": "verify-someone-else",
             "kind": "tokens",
             "messages": 50,
             "tokens_in": 999999,
@@ -140,6 +142,7 @@ def main():
         check(
             "usage rows are stamped with the writer",
             src.get("user", {}).get("name") == a.user
+            and "user.name" not in src
             and src.get("messages") == 1
             and "tokens_in" not in src,
             f"-> {src}",

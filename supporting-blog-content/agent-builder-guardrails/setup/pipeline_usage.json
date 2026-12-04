@@ -1,6 +1,7 @@
 {
-  "description": "Final pipeline for agentbuilder-usage. Stamps every row with the user who wrote it and forces it to a one-message row, so end users cannot write rows for someone else or write token counts.",
+  "description": "Final pipeline for agentbuilder-usage. Drops any caller-supplied user fields, including literal dotted keys such as \"user.name\", stamps every row with the user who wrote it and forces it to a one-message row, so end users cannot write rows for someone else or write token counts.",
   "processors": [
+    {"script": {"source": "ctx.keySet().removeIf(k -> k == 'user' || k.startsWith('user.'))"}},
     {"set_security_user": {"field": "writer", "properties": ["username"]}},
     {"set": {"field": "user.name", "copy_from": "writer.username"}},
     {"remove": {"field": "writer"}},

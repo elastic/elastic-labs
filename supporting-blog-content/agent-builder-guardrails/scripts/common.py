@@ -72,3 +72,15 @@ def es(method, path, body=None, user=None, password=None, ok=(200, 201, 204)):
 def die(msg):
     print(f"ERROR: {msg}", file=sys.stderr)
     sys.exit(1)
+
+
+def list_workflows():
+    """All workflows in the space. The list API pages its results (default size 100)."""
+    out, page = [], 1
+    while True:
+        _, body = kbn("GET", f"/api/workflows?page={page}&size=100")
+        results = body.get("results", [])
+        out.extend(results)
+        if not results or len(out) >= body.get("total", 0):
+            return out
+        page += 1

@@ -131,3 +131,11 @@ real models.
   `teardown.py` leaves other attached workflows and the indices in place.
 - The title-generation model call now carries one tool (`set_title`) and still
   receives the full message, including blocked ones.
+- A user with `create_doc` could charge a colleague's quota by sending a literal
+  dotted `"user.name": "<colleague>"` key, which the earlier pipeline left in
+  place next to the stamped `user.name`. The pipeline now drops every `user`
+  and `user.*` key before stamping; `verify.py` checks this case.
+- Anonymization (GenAI Settings, technical preview, masking off by default):
+  with masking on, both the agent's model call and the title-generation call
+  received `EMAIL_<hash>` and `IP_<hash>` in place of an email address and an
+  IPv4 address. A custom regex rule for `AKIA` keys masked the key in both calls.

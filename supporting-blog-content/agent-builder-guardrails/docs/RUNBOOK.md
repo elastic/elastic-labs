@@ -130,12 +130,14 @@ every agent in the space fails until it is removed from the setting.
 
 `uv run scripts/teardown.py` detaches then deletes the three workflows.
 `--drop-data` also removes the usage and policy indices and destroys history.
-`--drop-role` removes the role. Take a snapshot first if you want to keep usage.
+`--drop-role` removes this space from the `ab_user` role, and deletes the role
+once no space uses it. Take a snapshot first if you want to keep usage.
 
 ## Known limits (read with FINDINGS.md)
 
 - Soft control: users hold `create_doc` on the usage index. The final pipeline
-  stamps every row with the writer and forces `messages: 1`, so a user can only
+  drops any caller-supplied `user` fields (including a literal dotted
+  `"user.name"` key), stamps every row with the writer and forces `messages: 1`, so a user can only
   add message rows for themselves (using up their own quota), not for others,
   and cannot write token rows.
 - A blocked message still costs one title-generation model call.
@@ -144,5 +146,5 @@ every agent in the space fails until it is removed from the setting.
 - The meter reads one space's trace stream. `deploy.py` points it at
   `traces-agent_builder.otel-<KIBANA_SPACE_ID>`.
 - The content guardrail is pattern matching. It stops obvious secrets, identifiers
-  and phrases, not a determined user. Pair it with the Anonymization feature and
-  role-scoped data access where available.
+  and phrases, not a determined user. Pair it with Anonymization (GenAI Settings,
+  technical preview in 9.6), a self-hosted model, and role-scoped data access.

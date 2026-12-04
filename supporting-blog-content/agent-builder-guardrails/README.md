@@ -29,7 +29,8 @@ A guard rail. A pre-execution workflow runs before each agent reply and aborts
 the run with a message. It is not a hard budget: the guard runs with the end
 user's privileges, so users hold `create_doc` on `agentbuilder-usage`.
 Document-level security does not apply to writes, so a final ingest pipeline
-(`agentbuilder-usage-stamp`) overwrites `user.name` with the writer and turns
+(`agentbuilder-usage-stamp`) drops any `user` fields the caller sent, including
+a literal dotted `"user.name"` key, stamps the writer as `user.name` and turns
 every row into a one-message row. Users can only add message rows for
 themselves; token rows live in `agentbuilder-tokens`, which only the meter
 writes. Enforce a hard spend ceiling at the model layer (provider budgets, or
@@ -146,5 +147,7 @@ test with a real end user.
 
 `uv run teardown.py` removes the guards from the space's pre-execution list
 (other workflows stay), then deletes the workflows. `--drop-data` also deletes
-the three indices after a typed confirmation, `--drop-role` the role.
+the three indices after a typed confirmation. `--drop-role` removes this space
+from the `ab_user` role and deletes the role once no space uses it; `deploy.py`
+adds each space it deploys to, so one role serves several spaces.
 Detach always comes first, because deleting an attached guard fails every message.

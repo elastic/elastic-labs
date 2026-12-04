@@ -23,7 +23,7 @@ import argparse
 import json
 import pathlib
 
-from common import SPACE_ID, es, kbn
+from common import SPACE_ID, es, kbn, list_workflows
 from render import render
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -75,12 +75,19 @@ def current_pre_execution_ids():
 
 
 def ensure_role():
+    # One role serves every space the guards are deployed to: keep the spaces
+    # granted by earlier deployments and add this one.
     role = json.loads(load("setup/role_ab_user.json"))
+    status, existing = kbn("GET", "/api/security/role/ab_user", ok=(200, 404))
+    spaces = {SPACE}
+    if status == 200:
+        for k in existing.get("kibana", []):
+            spaces.update(k.get("spaces", []))
     for k in role["kibana"]:
-        k["spaces"] = [SPACE]
+        k["spaces"] = sorted(spaces)
     kbn("PUT", "/api/security/role/ab_user", role)
     print(
-        f"  role ab_user: created or updated (Kibana privileges scoped to space {SPACE})"
+        f"  role ab_user: created or updated (Kibana privileges in spaces {', '.join(sorted(spaces))})"
     )
 
 
@@ -109,8 +116,7 @@ def _bulk(payload):
 
 
 def workflow_ids():
-    _, body = kbn("GET", "/api/workflows")
-    return {w["name"]: w["id"] for w in body.get("results", [])}
+    return {w["name"]: w["id"] for w in list_workflows()}
 
 
 def upsert_workflow(name, yaml_text):
@@ -177,20 +183,20 @@ def main():
         print("Settings")
         set_settings(changes)
         print("  " + ", ".join(changes))
-    chosen = [
-        i
-        for flag, i in (
-            (a.attach or a.attach_guardrail, guardrail_id),
-            (a.attach or a.attach_guard, guard_id),
-        )
-        if flag
-    ]
-    if chosen:
+    if a.attach or a.attach_guard or a.attach_guardrail:
         print("Attach")
-        others = [
-            i for i in current_pre_execution_ids() if i not in (guardrail_id, guard_id)
+        current = current_pre_execution_ids()
+        # A guard that is already attached stays attached; content guard first.
+        guards = [
+            i
+            for flag, i in (
+                (a.attach or a.attach_guardrail, guardrail_id),
+                (a.attach or a.attach_guard, guard_id),
+            )
+            if flag or i in current
         ]
-        ids = chosen + others
+        others = [i for i in current if i not in (guardrail_id, guard_id)]
+        ids = guards + others
         set_settings(
             {
                 "agentBuilder:experimentalFeatures": True,
