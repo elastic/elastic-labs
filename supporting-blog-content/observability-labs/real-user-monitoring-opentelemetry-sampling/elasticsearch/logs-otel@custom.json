@@ -1,0 +1,15 @@
+{
+  "template": {
+    "mappings": {
+      "dynamic_templates": [
+        {
+          "web_vital_values_as_double": {
+            "path_match": ["attributes.browser.web_vital.value", "attributes.browser.web_vital.delta"],
+            "mapping": { "type": "double" }
+          }
+        }
+      ]
+    }
+  },
+  "_meta": { "description": "Map Core Web Vitals values as double so CLS is not stored as an integer" }
+}

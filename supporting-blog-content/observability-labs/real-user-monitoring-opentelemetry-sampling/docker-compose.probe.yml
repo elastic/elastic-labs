@@ -1,0 +1,23 @@
+# Blind-spot tests run against a fourth copy so they don't disturb the measured setups.
+services:
+  app-probe:
+    build: ./app
+    environment:
+      CHAOS_TOKEN: ${CHAOS_TOKEN:-local-dev-token}
+      RUM_MODE: full
+      RUM_SERVICE_NAME: bean-box-web-probe
+      RUM_PAGE_ATTR: "1"
+      OTEL_SERVICE_NAME: bean-box-api-probe
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://collector:4318
+      OTEL_EXPORTER_OTLP_HEADERS: Authorization=Bearer ${COLLECTOR_TOKEN}
+      OTEL_METRICS_EXPORTER: none
+  proxy-probe:
+    image: nginx:1.29-alpine
+    ports: ["8084:8084"]
+    environment:
+      COLLECTOR_TOKEN: ${COLLECTOR_TOKEN}
+      NGINX_ENVSUBST_FILTER: COLLECTOR_TOKEN
+    volumes:
+      - ./nginx/probe.conf:/etc/nginx/templates/default.conf.template:ro
+      - ./logs/probe:/var/log/nginx
+    depends_on: [app-probe]

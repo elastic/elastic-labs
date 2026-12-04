@@ -1,0 +1,10 @@
+{
+  "name": "bean-box-visitors",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@ghostery/adblocker": "^2.20.3",
+    "@ghostery/adblocker-playwright": "^2",
+    "playwright": "1.64.1"
+  }
+}
