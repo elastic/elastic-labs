@@ -13,8 +13,10 @@
 # Reads ../.env (copied from ../.env.example). Every incident command records its UTC time there
 # as a LAB_* line, which the notebook reads. Keep the machine awake during the scenario
 # (on macOS: caffeinate -i ./lab.sh scenario).
-# Needs: docker, kind 0.24+, kubectl, helm.
+# Needs: docker, kind 0.25+, kubectl, helm.
 set -euo pipefail
+# Absolute path of this script: the commands below call it again after the cd.
+SELF="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
 cd "$(dirname "$0")"
 ENV_FILE=../.env
 [ -f "$ENV_FILE" ] && . "$ENV_FILE"
@@ -141,11 +143,11 @@ case "${1:-}" in
     ;;
   scenario)
     minutes "$BASELINE_MIN" "baseline"
-    "$0" degraded-on;  minutes "$DEGRADED_MIN" "incident 1, degraded node";   "$0" degraded-off
+    "$SELF" degraded-on;  minutes "$DEGRADED_MIN" "incident 1, degraded node";   "$SELF" degraded-off
     minutes "$GAP_MIN" "recovery"
-    "$0" noisy-on;     minutes "$NOISY_MIN" "incident 2, noisy neighbor";    "$0" noisy-off
+    "$SELF" noisy-on;     minutes "$NOISY_MIN" "incident 2, noisy neighbor";    "$SELF" noisy-off
     minutes "$GAP_MIN" "recovery"
-    "$0" dns-incident; minutes "$DNS_MIN" "incident 3, CoreDNS spread";      "$0" dns-fix
+    "$SELF" dns-incident; minutes "$DNS_MIN" "incident 3, CoreDNS spread";      "$SELF" dns-fix
     minutes "$AFTER_MIN" "after the fix"
     mark LAB_END
     echo "Scenario done. Run the notebook now."
@@ -153,7 +155,7 @@ case "${1:-}" in
   reset)
     stale_policy
     coredns_on_worker2
-    "$0" degraded-off >/dev/null; "$0" noisy-off >/dev/null
+    "$SELF" degraded-off >/dev/null; "$SELF" noisy-off >/dev/null
     { grep -v "^LAB_" "$ENV_FILE" || true; } > env.tmp && cat env.tmp > "$ENV_FILE" && rm env.tmp
     mark LAB_START
     ;;
@@ -170,6 +172,6 @@ case "${1:-}" in
     kind delete cluster --name "$CLUSTER"
     ;;
   *)
-    sed -n '2,14p' "$0"; exit 1
+    sed -n '2,14p' "$SELF"; exit 1
     ;;
 esac

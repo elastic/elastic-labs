@@ -85,7 +85,7 @@ func main() {
 	}
 }
 
-// newClient is the client shown in the article. DisableKeepAlives makes every call resolve the
+// newClient is the client shown in the blog post. DisableKeepAlives makes every call resolve the
 // name and open a new connection; "tcp4" makes every lookup a single A query.
 func newClient() *http.Client {
 	dialer := &net.Dialer{Timeout: 5 * time.Second}
