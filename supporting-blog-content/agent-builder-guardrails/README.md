@@ -1,6 +1,6 @@
 # Agent Builder guard rails
 
-Companion code for the Elasticsearch Labs article [Teaching Elastic Agent Builder to stop: secret checks and token quotas in three Workflows](https://www.elastic.co/search-labs/blog/agent-builder-guardrails-token-quotas).
+Companion code for the two-part Elasticsearch Labs series Teaching Elastic Agent Builder to stop: [part 1, secret checks in a pre-execution workflow](https://www.elastic.co/search-labs/blog/agent-builder-guardrails-secret-checks), and [part 2, token quotas per user and per group](https://www.elastic.co/search-labs/blog/agent-builder-guardrails-token-quotas).
 
 Two pre-execution guard rails for Elastic Agent Builder, built from Elastic
 Workflows, plus a token meter:
