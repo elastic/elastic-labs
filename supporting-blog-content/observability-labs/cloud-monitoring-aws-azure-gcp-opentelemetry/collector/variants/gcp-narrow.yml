@@ -1,0 +1,25 @@
+# Google Cloud receiver with an explicit metric list instead of prefix filters.
+# One ListTimeSeries call per listed metric per collection interval.
+receivers:
+  googlecloudmonitoring:
+    project_id: ${env:GCP_PROJECT_ID}
+    collection_interval: 60s
+    metrics_list:
+      - metric_name: compute.googleapis.com/instance/cpu/utilization
+      - metric_name: compute.googleapis.com/instance/network/received_bytes_count
+      - metric_name: compute.googleapis.com/instance/network/sent_bytes_count
+      - metric_name: compute.googleapis.com/instance/disk/write_bytes_count
+      - metric_name: cloudsql.googleapis.com/database/cpu/utilization
+      - metric_name: cloudsql.googleapis.com/database/memory/utilization
+      - metric_name: cloudsql.googleapis.com/database/disk/utilization
+      - metric_name: cloudsql.googleapis.com/database/postgresql/num_backends
+      - metric_name: storage.googleapis.com/api/request_count
+      - metric_name: storage.googleapis.com/storage/total_bytes
+exporters:
+  debug:
+    verbosity: basic
+service:
+  pipelines:
+    metrics:
+      receivers: [googlecloudmonitoring]
+      exporters: [debug]
