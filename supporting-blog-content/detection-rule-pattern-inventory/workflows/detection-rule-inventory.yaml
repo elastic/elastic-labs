@@ -15,7 +15,8 @@
 #     Access to the space itself                 GET /api/spaces/space/<space_id>
 #   Elasticsearch:
 #     security-rule-inventory-*: create_doc, view_index_metadata
-#     every index pattern the rules reference: read (for _count)
+#     every index pattern the rules reference: read (for _count) and
+#       view_index_metadata (for _resolve/index)
 #     cluster: read_pipeline
 #
 # Live runs check the data stream, its template and the pipeline before reading
@@ -225,6 +226,10 @@ steps:
       dv_counts: "${{ '{}' | json_parse }}"
       total_count_requests: 0
       total_count_errors: 0
+      # Cross-page cache: comma-joined rule pattern list -> {status, names}.
+      resolved_lists: "${{ '{}' | json_parse }}"
+      total_resolve_requests: 0
+      total_resolve_errors: 0
 
   - name: fetch_data_views
     type: kibana.request
@@ -691,6 +696,64 @@ steps:
               total_count_requests: "${{ variables.total_count_requests | plus: 1 }}"
               total_count_errors: "${{ variables.total_count_errors | plus: steps.record_dv_count.output.err }}"
 
+      # -- Resolved data sources per rule ---------------------------------------
+      # Each rule's patterns are sent to _resolve/index as one ordered list, so
+      # "-" exclusions apply the same way they do when the rule searches. The
+      # result (data stream, index and alias names) lands on every document of
+      # the rule as resolved.data_sources. Remote patterns (cluster:pattern) are
+      # left out, and so are exclusions before the first inclusion. Lists are
+      # resolved once per run. The key keeps the pattern text as written.
+      - name: build_rule_lists
+        type: data.parseJson
+        source: >-
+          [{% for r in steps.classify_rules.output %}{% if forloop.index0 > 0 %},{% endif %}{% assign key = '' %}{% assign path = '' %}{% assign ksep = '' %}{% assign skipped = 0 %}{% for d in steps.combine_page_docs.output %}{% if d.ri == r.ri and d.source.kind != 'none' %}{% assign p = d.source.pattern | default: '' | strip %}{% if p != '' %}{% if p contains ':' %}{% assign skipped = skipped | plus: 1 %}{% else %}{% assign c = p | slice: 0, 1 %}{% if c != '-' or ksep != '' %}{% assign key = key | append: ksep | append: p %}{% assign ep = p | url_encode %}{% assign path = path | append: ksep | append: ep %}{% assign ksep = ',' %}{% endif %}{% endif %}{% endif %}{% endif %}{% endfor %}{"ri":{{ r.ri }},"kind":{{ r.src_kind | json }},"key":{{ key | json }},"path":{{ path | json }},"remote":{{ skipped }}}{% endfor %}]
+
+      - name: build_resolve_worklist
+        type: data.parseJson
+        source: >-
+          [{% assign seen = '' | split: ',' %}{% assign sep = '' %}{% for l in steps.build_rule_lists.output %}{% if l.key != '' and variables.resolved_lists[l.key] == nil %}{% unless seen contains l.key %}{% assign seen = seen | push: l.key %}{{ sep }}{"key":{{ l.key | json }},"path":{{ l.path | json }}}{% assign sep = ',' %}{% endunless %}{% endif %}{% endfor %}]
+
+      - name: resolve_lists
+        type: foreach
+        foreach: "${{ steps.build_resolve_worklist.output }}"
+        steps:
+          # Default expand_wildcards (open), as a rule search uses.
+          - name: resolve_list
+            type: elasticsearch.request
+            timeout: "30s"
+            on-failure:
+              continue: true
+            with:
+              method: "GET"
+              path: "/_resolve/index/{{ foreach.item.path }}?ignore_unavailable=true&allow_no_indices=true"
+
+          # Data stream names, standalone index names (backing indices are left
+          # out), and alias names.
+          - name: record_resolved_list
+            type: data.parseJson
+            source: >-
+              {% assign r = steps.resolve_list.output %}{% assign ok = false %}{% if r.indices != nil %}{% assign ok = true %}{% endif %}{"map":{ {% for kv in variables.resolved_lists %}{{ kv[0] | json }}:{{ kv[1] | json }},{% endfor %}{{ foreach.item.key | json }}:{% if ok %}{"status":"ok","names":[{% assign s = '' %}{% for x in r.data_streams %}{{ s }}{{ x.name | json }}{% assign s = ',' %}{% endfor %}{% for x in r.indices %}{% if x.data_stream == nil %}{{ s }}{{ x.name | json }}{% assign s = ',' %}{% endif %}{% endfor %}{% for x in r.aliases %}{{ s }}{{ x.name | json }}{% assign s = ',' %}{% endfor %}]}{% else %}{"status":"error","names":[]}{% endif %} },"err":{% if ok %}0{% else %}1{% endif %},"reason":{{ steps.resolve_list.error.message | default: 'no response' | json }}}
+
+          - name: log_resolve_error
+            type: console
+            if: "steps.record_resolved_list.output.err : 1"
+            with:
+              message: "RESOLVE_ERROR patterns='{{ foreach.item.key }}' space='{{ variables.space_id }}' reason: {{ steps.record_resolved_list.output.reason }}"
+
+          - name: store_resolved_list
+            type: data.set
+            with:
+              resolved_lists: "${{ steps.record_resolved_list.output.map }}"
+              total_resolve_requests: "${{ variables.total_resolve_requests | plus: 1 }}"
+              total_resolve_errors: "${{ variables.total_resolve_errors | plus: steps.record_resolved_list.output.err }}"
+
+      # One resolved object per rule, in classify_rules order. status is ok,
+      # error, remote_only (every pattern is cluster:pattern) or not_applicable.
+      - name: build_page_resolved
+        type: data.parseJson
+        source: >-
+          [{% for l in steps.build_rule_lists.output %}{% if forloop.index0 > 0 %},{% endif %}{% if l.kind == 'none' or l.key == '' and l.remote == 0 %}{"status":"not_applicable"}{% elsif l.key == '' %}{"status":"remote_only","remote_pattern_count":{{ l.remote }}}{% else %}{% assign e = variables.resolved_lists[l.key] %}{"status":{% if e != nil %}{{ e.status | json }}{% else %}"error"{% endif %},"patterns":{{ l.key | json }},"data_sources":{% if e != nil %}{{ e.names | json }}{% else %}[]{% endif %},"data_source_count":{% if e != nil %}{{ e.names | size }}{% else %}0{% endif %},"remote_pattern_count":{{ l.remote }}}{% endif %}{% endfor %}]
+
       # Counts are emitted as JSON text and parsed in build_page_sources so they
       # stay native integers or null.
       - name: attach_counts
@@ -732,6 +795,7 @@ steps:
               space_id: "{{ variables.space_id }}"
             rule: "${{ steps.classify_rules.output | slice: item.ri | map: 'rule' | first }}"
             source: "${{ steps.build_page_sources.output | slice: index | first }}"
+            resolved: "${{ steps.build_page_resolved.output | slice: item.ri | first }}"
 
       - name: page_stats
         type: data.set
@@ -843,6 +907,8 @@ steps:
         count_window={{ variables.count_window }}
         count_requests={{ variables.total_count_requests }}
         count_errors={{ variables.total_count_errors }}
+        resolve_requests={{ variables.total_resolve_requests }}
+        resolve_errors={{ variables.total_resolve_errors }}
         expected_rules={{ variables.expected_rules }}
         total_rules={{ variables.total_rules }}
         total_docs={{ variables.total_docs }}
@@ -862,6 +928,12 @@ steps:
     if: "variables.total_count_errors > 0"
     with:
       message: "WARNING {{ variables.total_count_errors }} of {{ variables.total_count_requests }} _count requests failed in space '{{ variables.space_id }}'. Affected documents have count_status error and no has_data. See the COUNT_ERROR lines for each pattern."
+
+  - name: log_resolve_errors
+    type: console
+    if: "variables.total_resolve_errors > 0"
+    with:
+      message: "WARNING {{ variables.total_resolve_errors }} of {{ variables.total_resolve_requests }} _resolve/index requests failed in space '{{ variables.space_id }}'. Affected documents have resolved.status error. See the RESOLVE_ERROR lines."
 
   - name: log_rule_set_changed
     type: console

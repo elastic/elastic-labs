@@ -525,3 +525,59 @@ POST _query
 ```
 
 Result on our 9.5.6 test cluster: 0 rows (no count errors).
+
+## Query 8: Rules by resolved data source name
+
+Each document also carries `resolved`, which the workflow fills by sending the rule's full pattern list, in order, to `GET _resolve/index`. Elasticsearch applies `-` exclusions the same way it does when the rule searches, so `resolved.data_sources` holds the data streams, standalone indices and aliases the rule would read at run time. The value repeats on every document of the rule.
+
+Fields:
+
+- `resolved.data_sources`: names that exist at run time and match the rule's list. Empty when nothing matches.
+- `resolved.data_source_count`: number of names.
+- `resolved.patterns`: the comma-joined list that was resolved.
+- `resolved.status`: `ok`, `error` (the resolve request failed), `remote_only` (every pattern is `cluster:pattern`), or `not_applicable` (no pattern, for example an ML rule).
+- `resolved.remote_pattern_count`: remote patterns left out of the request. Remote patterns need cross-cluster search and are not resolved.
+
+Use Query 1 (percolator) to ask about a name that does not exist yet, for example before onboarding an integration. Use Query 8 for what exists today.
+
+### 8a. ES|QL: rules that read a data stream
+
+```console
+POST _query
+{
+  "query": "FROM security-rule-inventory-default | WHERE run.id == \"<run-id>\" AND MV_CONTAINS(resolved.data_sources, \"logs-aws.cloudtrail-default\") | STATS BY rule.id, rule.name.keyword, rule.type | SORT rule.name.keyword | LIMIT 1000"
+}
+```
+
+### 8b. Query DSL: wildcard on the resolved names
+
+The same field works in the dashboard search bar as KQL, for example `resolved.data_sources : logs-aws.cloudtrail*`.
+
+```console
+POST security-rule-inventory-default/_search
+{
+  "size": 0,
+  "query": {
+    "bool": {
+      "filter": [
+        { "term": { "run.id": "<run-id>" } },
+        { "wildcard": { "resolved.data_sources": { "value": "logs-aws.cloudtrail*" } } }
+      ]
+    }
+  },
+  "aggs": { "rules": { "cardinality": { "field": "rule.id" } } }
+}
+```
+
+### 8c. Rules whose patterns resolve to nothing
+
+A rule with `resolved.status: ok` and `resolved.data_source_count: 0` has no data stream, index or alias to read after its exclusions apply. This differs from Query 7b, which uses document counts in the `count_window`: a data stream that exists but received nothing in the window counts as zero data in 7b and as a data source here.
+
+```console
+POST _query
+{
+  "query": "FROM security-rule-inventory-default | WHERE run.id == \"<run-id>\" AND resolved.status == \"ok\" AND resolved.data_source_count == 0 | STATS BY rule.id, rule.name.keyword, rule.type, resolved.patterns | SORT rule.name.keyword | LIMIT 1000"
+}
+```
+
+With the sample data, 8a returns the CloudTrail rule and 8c returns the Windows rule.

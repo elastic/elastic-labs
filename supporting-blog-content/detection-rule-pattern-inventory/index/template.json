@@ -112,6 +112,15 @@
             "data_view_doc_count": { "type": "long" }
           }
         },
+        "resolved": {
+          "properties": {
+            "status": { "type": "keyword" },
+            "patterns": { "type": "keyword", "ignore_above": 4096 },
+            "data_sources": { "type": "keyword" },
+            "data_source_count": { "type": "long" },
+            "remote_pattern_count": { "type": "long" }
+          }
+        },
         "target": {
           "properties": {
             "data_source": { "type": "keyword" }

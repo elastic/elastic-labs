@@ -1465,6 +1465,29 @@
       "type": "options_list_control"
     },
     {
+      "id": "5b0d8f3e-2c4a-4e61-9d7a-1f3c6e8a9b20",
+      "grow": true,
+      "width": "medium",
+      "config": {
+        "use_global_filters": true,
+        "ignore_validations": false,
+        "title": "Data Source",
+        "exclude": false,
+        "sort": {
+          "by": "_count",
+          "direction": "desc"
+        },
+        "exists_selected": false,
+        "run_past_timeout": false,
+        "search_technique": "wildcard",
+        "selected_options": [],
+        "single_select": false,
+        "data_view_id": "security-rule-inventory-default",
+        "field_name": "resolved.data_sources"
+      },
+      "type": "options_list_control"
+    },
+    {
       "id": "60daaf3d-5ef2-4e40-ab3d-43c1105c7137",
       "grow": true,
       "width": "medium",

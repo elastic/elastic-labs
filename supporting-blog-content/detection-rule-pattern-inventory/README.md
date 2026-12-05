@@ -2,7 +2,7 @@
 
 Supporting code for the Elastic Security Labs article "Which detection rules have data to search? Build a daily rule inventory with Elastic Workflows".
 
-An Elastic Workflow reads every enabled detection rule in a Kibana space, writes one document per rule and index pattern to the `security-rule-inventory-default` data stream, and counts the documents behind each pattern. You can then ask which enabled rules have no data, and which rules read a given data stream.
+An Elastic Workflow reads every enabled detection rule in a Kibana space, writes one document per rule and index pattern to the `security-rule-inventory-default` data stream, and counts the documents behind each pattern. It also resolves each rule's pattern list, exclusions included, to the data streams it reads today. You can then ask which enabled rules have no data, and which rules read a given data stream.
 
 Tested on Elastic Stack 9.4.8 and 9.5.6. On 9.4, read [Kibana 9.4](#kibana-94) first.
 
@@ -22,7 +22,7 @@ Tested on Elastic Stack 9.4.8 and 9.5.6. On 9.4, read [Kibana 9.4](#kibana-94) f
 
 - Elastic Stack 9.4 or later, with Elastic Workflows [turned on](https://www.elastic.co/docs/explore-analyze/workflows/get-started/setup) and a subscription that includes it.
 - In the space you inventory, Kibana privileges `Analytics > Workflows` (All to save, Read and Execute to run), `Security > Detection & Response: Read` and `Management > Data Views: Read`.
-- Elasticsearch privileges `create_doc` and `view_index_metadata` on `security-rule-inventory-*`, `read` on the index patterns your rules use, and the `read_pipeline` cluster privilege.
+- Elasticsearch privileges `create_doc` and `view_index_metadata` on `security-rule-inventory-*`, `read` and `view_index_metadata` on the index patterns your rules use (for `_count` and `_resolve/index`), and the `read_pipeline` cluster privilege.
 
 ## Setup
 
@@ -81,11 +81,18 @@ curl -X POST "<elasticsearch-url>/security-rule-inventory-default/_bulk?pipeline
   --data-binary @sample-data/inventory-docs.ndjson
 ```
 
-The zero-data query returns the Windows rule, and a percolate query for `logs-aws.cloudtrail-default` returns the CloudTrail rule. Delete the sample documents before a real run, or ignore them by filtering on a real `run.id`.
+The zero-data query returns the Windows rule, and a percolate query for `logs-aws.cloudtrail-default` returns the CloudTrail rule, as does Query 8a on `resolved.data_sources`. Delete the sample documents before a real run, or ignore them by filtering on a real `run.id`.
+
+## Search the dashboard by data source
+
+`resolved.data_sources` lists the data streams, indices and aliases each rule's full pattern list resolves to at run time, with `-` exclusions applied by `_resolve/index` the way a search applies them. In the dashboard, type a KQL search such as `resolved.data_sources : logs-aws.cloudtrail*`, or pick names in the **Data Source** control. A rule that excludes `logs-aws*` does not match, even when another of its patterns is `logs-*`. Query 8 in `queries/README.md` has the ES|QL and Query DSL versions.
+
+If you upgrade from an earlier version of this workflow, add the `resolved` mapping before the next run: run the setup workflow with `force: true` and choose `safe_sync` when it pauses (this also moves the existing backing indices to the selected ILM policy), or send the `resolved` block of `index/template.json` to `PUT security-rule-inventory-default/_mapping` and update the index template.
 
 ## Limits
 
 - Each run covers one Kibana space and enabled rules only.
 - Counts describe the `count_window` of the run, 24 hours by default. Use `count_window: all` for an all-time count.
 - Machine learning rules are listed with `source.kind: none` and no pattern.
+- `resolved.data_sources` reflects names that existed at run time, and only open indices (the default `expand_wildcards`). Remote `cluster:pattern` entries are left out, and their number is in `resolved.remote_pattern_count`.
 - The bulk write is not retried, because `create` on a data stream is not idempotent. A failed run is recorded by the failure log workflow and left out of the dashboard.
