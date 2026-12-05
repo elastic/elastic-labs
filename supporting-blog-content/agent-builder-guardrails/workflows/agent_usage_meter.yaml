@@ -1,0 +1,81 @@
+version: "1"
+name: agent_usage_meter
+description: >-
+  Scheduled meter for Agent Builder token usage. Sums today's model-call tokens
+  per conversation from the trace data stream, resolves each conversation's
+  owner, and upserts one row per conversation per day into agentbuilder-tokens.
+  Run it as an admin identity: end users must not need trace access. Needs
+  agentBuilder:tracing:includeRealIds, or the conversation IDs in traces are
+  hashed and the owner lookup finds nothing. If the trace search fails, the
+  run fails and shows in execution history. If one conversation's upsert
+  fails, the error is kept on that step and the other conversations are still
+  metered.
+enabled: true
+triggers:
+  - type: scheduled
+    with:
+      every: 1m
+  - type: manual
+steps:
+  - name: tokens_by_conversation
+    type: elasticsearch.request
+    on-failure:
+      retry:
+        max-attempts: 2
+        delay: "2s"
+    with:
+      method: POST
+      path: /traces-agent_builder.otel-default/_search
+      body:
+        size: 0
+        query:
+          bool:
+            filter:
+              - range:
+                  "@timestamp":
+                    gte: "now/d"
+              - wildcard:
+                  name: "chat *"
+        aggs:
+          convs:
+            terms:
+              field: attributes.gen_ai.conversation.id
+              size: 500
+            aggs:
+              tin:
+                sum:
+                  field: attributes.gen_ai.usage.input_tokens
+              tout:
+                sum:
+                  field: attributes.gen_ai.usage.output_tokens
+
+  - name: each_conversation
+    type: foreach
+    foreach: "${{ steps.tokens_by_conversation.output.aggregations.convs.buckets }}"
+    steps:
+      - name: owner
+        type: elasticsearch.request
+        on-failure:
+          continue: true
+        with:
+          method: GET
+          path: "/.chat-conversations/_source/{{ foreach.item.key }}?_source_includes=user_name"
+      - name: upsert
+        type: elasticsearch.request
+        on-failure:
+          retry:
+            max-attempts: 2
+            delay: "1s"
+          continue: true
+        with:
+          method: PUT
+          path: "/agentbuilder-tokens/_doc/tok-{{ foreach.item.key }}-{{ now | date: '%Y%m%d' }}"
+          body:
+            "@timestamp": "{{ now | date: '%Y-%m-%dT%H:%M:%SZ' }}"
+            user:
+              name: "{{ steps.owner.output.user_name }}"
+            conversation:
+              id: "{{ foreach.item.key }}"
+            kind: "tokens"
+            tokens_in: "{{ foreach.item.tin.value }}"
+            tokens_out: "{{ foreach.item.tout.value }}"

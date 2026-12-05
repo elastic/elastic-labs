@@ -1,0 +1,33 @@
+{
+  "elasticsearch": {
+    "cluster": ["monitor_inference"],
+    "indices": [
+      {
+        "names": ["agentbuilder-usage"],
+        "privileges": ["read", "create_doc"],
+        "query": "{\"template\":{\"source\":\"{\\\"term\\\":{\\\"user.name\\\":\\\"{{_user.username}}\\\"}}\"}}"
+      },
+      {
+        "names": ["agentbuilder-tokens"],
+        "privileges": ["read"],
+        "query": "{\"template\":{\"source\":\"{\\\"term\\\":{\\\"user.name\\\":\\\"{{_user.username}}\\\"}}\"}}"
+      },
+      {
+        "names": ["agentbuilder-policy"],
+        "privileges": ["read"],
+        "query": "{\"template\":{\"source\":\"{\\\"terms\\\":{\\\"user\\\":[\\\"{{_user.username}}\\\",\\\"_default\\\"]}}\"}}"
+      }
+    ]
+  },
+  "kibana": [
+    {
+      "base": [],
+      "spaces": ["default"],
+      "feature": {
+        "agentBuilder": ["read"],
+        "workflowsManagement": ["minimal_read", "workflow_read", "workflow_execute"],
+        "actions": ["read"]
+      }
+    }
+  ]
+}

@@ -1,0 +1,1 @@
+{"mappings":{"properties":{"@timestamp":{"type":"date"},"user":{"properties":{"name":{"type":"keyword"}}},"conversation":{"properties":{"id":{"type":"keyword"}}},"kind":{"type":"keyword"},"tokens_in":{"type":"long"},"tokens_out":{"type":"long"}}}}
