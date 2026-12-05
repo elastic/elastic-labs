@@ -7,9 +7,15 @@ description: >-
   else the _default row. Group rows are visible only to members, through DLS
   on each group's role. Usage comes from
   agentbuilder-usage (message rows, written here) and agentbuilder-tokens
-  (token rows, written by agent_usage_meter).
+  (token rows, written by agent_usage_meter). If a lookup fails, on_error
+  decides: block (default) stops the message with an explanation, allow lets
+  it through. Either way the report_lookup_failure step records what failed in
+  the execution history, and the run still completes.
 enabled: true
 consts:
+  # block: a failed lookup stops the message (fail closed).
+  # allow: a failed lookup lets the message through (fail open).
+  on_error: block
   fallback_daily_messages: 20
   fallback_daily_tokens: 200000
 triggers:
@@ -27,12 +33,22 @@ triggers:
 steps:
   - name: whoami
     type: elasticsearch.request
+    on-failure:
+      retry:
+        max-attempts: 2
+        delay: "1s"
+      continue: true
     with:
       method: GET
       path: /_security/_authenticate
 
   - name: get_policy
     type: elasticsearch.search
+    on-failure:
+      retry:
+        max-attempts: 2
+        delay: "1s"
+      continue: true
     with:
       index: agentbuilder-policy
       size: 1
@@ -50,6 +66,11 @@ steps:
 
   - name: get_usage
     type: elasticsearch.request
+    on-failure:
+      retry:
+        max-attempts: 2
+        delay: "1s"
+      continue: true
     with:
       method: POST
       path: /agentbuilder-usage,agentbuilder-tokens/_search
@@ -74,6 +95,17 @@ steps:
             sum:
               field: tokens_out
 
+  # A failed step leaves its error in steps.<name>.error. Name the first
+  # lookup that failed, so the message and the report say what went wrong.
+  - name: check
+    type: data.set
+    with:
+      failed_lookup: |-
+        {%- if steps.whoami.error or steps.whoami.output.username == blank -%}confirm who you are
+        {%- elsif steps.get_policy.error -%}read your usage limits from agentbuilder-policy
+        {%- elsif steps.get_usage.error -%}read today's usage from agentbuilder-usage and agentbuilder-tokens
+        {%- endif -%}
+
   - name: evaluate
     type: data.set
     with:
@@ -84,7 +116,11 @@ steps:
         {%- assign tok_limit = p.daily_tokens | default: consts.fallback_daily_tokens -%}
         {%- assign msg_used = steps.get_usage.output.aggregations.messages.value | default: 0 -%}
         {%- assign tok_used = steps.get_usage.output.aggregations.tokens_in.value | plus: steps.get_usage.output.aggregations.tokens_out.value -%}
-        {%- if p.blocked == true -%}
+        {%- if variables.failed_lookup != "" -%}
+        {%- if consts.on_error != "allow" -%}
+        Usage check unavailable: the usage guard could not {{ variables.failed_lookup }}. Try again in a minute. If this keeps happening, contact your platform team.
+        {%- endif -%}
+        {%- elsif p.blocked == true -%}
         Agent access is disabled for your account. Contact your platform team.
         {%- elsif msg_used >= msg_limit -%}
         Daily message limit reached ({{ msg_used }} of {{ msg_limit }}). Try again tomorrow (UTC).
@@ -96,11 +132,16 @@ steps:
     type: data.set
     with:
       should_count: |-
-        {%- if variables.reason == "" and inputs.round_execution_index > 0 -%}no{%- elsif variables.reason == "" -%}yes{%- else -%}no{%- endif -%}
+        {%- if variables.reason != "" or variables.failed_lookup != "" -%}no{%- elsif inputs.round_execution_index > 0 -%}no{%- else -%}yes{%- endif -%}
 
   - name: count_message
     type: elasticsearch.index
     if: "variables.should_count : yes"
+    on-failure:
+      retry:
+        max-attempts: 2
+        delay: "1s"
+      continue: true
     with:
       index: agentbuilder-usage
       document:
@@ -114,7 +155,30 @@ steps:
         kind: "message"
         messages: 1
 
+  - name: final
+    type: data.set
+    with:
+      final_reason: |-
+        {%- if variables.reason != "" -%}{{ variables.reason }}
+        {%- elsif steps.count_message.error and consts.on_error != "allow" -%}Usage check unavailable: the usage guard could not record your message in agentbuilder-usage. Try again in a minute. If this keeps happening, contact your platform team.
+        {%- endif -%}
+      report_failure: |-
+        {%- if variables.failed_lookup != "" or steps.count_message.error -%}yes{%- else -%}no{%- endif -%}
+
+  # Search workflow step executions for stepId report_lookup_failure to alert
+  # on these. The run itself completes, so a workflows.failed trigger won't fire.
+  - name: report_lookup_failure
+    type: console
+    if: "variables.report_failure : yes"
+    with:
+      message: >-
+        agent_usage_guard lookup failed for user '{{ variables.username }}'
+        (on_error={{ consts.on_error }}): could not {{ variables.failed_lookup | default: 'record the message' }}.
+        whoami={{ steps.whoami.error.message }} policy={{ steps.get_policy.error.message }}
+        usage={{ steps.get_usage.error.message }} count={{ steps.count_message.error.message }}
+
+  # Agent Builder reads the output of the last top-level step.
   - name: result
     type: data.set
     with:
-      abort_message: "{{ variables.reason }}"
+      abort_message: "{{ variables.final_reason }}"

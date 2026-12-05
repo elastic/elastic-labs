@@ -53,8 +53,12 @@ implements them.
 
 Monitoring (build these alerts, none are shipped):
 
-- Guard workflow failures (any failed execution of `agent_usage_guard`). Every
+- Guard workflow failures (any failed execution of either guard). Every
   failure blocks users, so page on it.
+- Lookup failures inside `agent_usage_guard`: any execution of the step
+  `report_lookup_failure` (search workflow step executions by step ID). The
+  run itself completes, so a failed-run alert misses these. With
+  `on_error: allow` this is the only sign that limits are not enforced.
 - Meter workflow failures or no successful run in 10 minutes.
 - Usage index growth.
 
@@ -117,7 +121,10 @@ overrides the group row.
 ## Emergency: all agents are failing
 
 Cause: the attached guard is failing, disabled or deleted. Every message to
-every agent in the space fails until it is removed from the setting.
+every agent in the space fails until it is removed from the setting. If users
+instead see "Usage check unavailable: ...", the usage guard is running but a
+lookup fails; the message names the index, and `report_lookup_failure` in the
+execution history has the error.
 
 1. Detach: Stack Management, AI, GenAI Settings, Agent Builder, clear the
    Pre-execution workflow selection. Or: `uv run scripts/teardown.py` (detaches

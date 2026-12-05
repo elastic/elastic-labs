@@ -67,8 +67,16 @@ uv run deploy.py --enable-tracing --trace-user-data --attach
 `--attach` puts `prompt_guardrail` then `agent_usage_guard` at the front of the
 space-wide pre-execution list, so the cheap content check runs first. Workflows
 already in the list stay attached, after the guards.
-It applies to every agent in the space. A failing guard blocks all of them, so
-read `docs/RUNBOOK.md` and test in a non-production space first.
+It applies to every agent in the space. A guard that can't run at all (disabled,
+deleted, or not runnable by the user) blocks all of them, so read
+`docs/RUNBOOK.md` and test in a non-production space first.
+
+If a lookup inside the usage guard fails, the `on_error` constant decides.
+`block` (default) stops the message with a reason such as "Usage check
+unavailable: the usage guard could not read your usage limits from
+agentbuilder-policy". `allow` lets the message through. Set it with
+`uv run deploy.py --on-error allow`. Either way the `report_lookup_failure` step
+records what failed.
 
 Before attaching, edit `config/guardrail.json` (identifier regex and markers,
 restricted phrases, the redirect text, injection phrases), then run

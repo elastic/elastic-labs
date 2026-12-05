@@ -139,3 +139,15 @@ real models.
   with masking on, both the agent's model call and the title-generation call
   received `EMAIL_<hash>` and `IP_<hash>` in place of an email address and an
   IPv4 address. A custom regex rule for `AKIA` keys masked the key in both calls.
+- Step `on-failure` with `retry` and `continue: true` works in a pre-execution
+  workflow: the error lands in `steps.<name>.error`, which Liquid can test with
+  `{% if steps.<name>.error %}`. With a closed `agentbuilder-policy`, a closed
+  `agentbuilder-tokens`, or a write block on `agentbuilder-usage`, the guard
+  returned its own reason with `on_error: block` and let the message through
+  with `on_error: allow`. The run status is `completed` in both modes.
+- A `console` step's message is stored as that step's `output` in
+  `.workflows-step-executions`. It did not appear in the Kibana server log.
+- When the guard blocked a first message, the converse call sometimes returned
+  well after the guard finished (65 seconds once, about 20 minutes once). The
+  delay was in the title-generation call, which reached the model late; the
+  guard execution took about 2 seconds.

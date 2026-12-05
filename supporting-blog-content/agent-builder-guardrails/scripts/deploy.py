@@ -19,6 +19,7 @@ Space: set KIBANA_SPACE_ID in .env. The role and the meter's trace index follow 
 Usage:
   uv run scripts/deploy.py [--sample-data] [--enable-tracing] [--attach]
 """
+
 import argparse
 import json
 import pathlib
@@ -146,6 +147,12 @@ def main():
     ap.add_argument("--sample-data", action="store_true")
     ap.add_argument("--enable-tracing", action="store_true")
     ap.add_argument("--trace-user-data", action="store_true")
+    ap.add_argument(
+        "--on-error",
+        choices=["block", "allow"],
+        default="block",
+        help="what the usage guard does when a lookup fails: block (fail closed, default) or allow (fail open)",
+    )
     g = ap.add_mutually_exclusive_group()
     g.add_argument("--attach", action="store_true")
     g.add_argument("--attach-guard", action="store_true")
@@ -165,7 +172,11 @@ def main():
     guardrail_id = upsert_workflow(
         GUARDRAIL, render(json.loads(load("config/guardrail.json")))
     )
-    guard_id = upsert_workflow(GUARD, load("workflows/agent_usage_guard.yaml"))
+    guard = load("workflows/agent_usage_guard.yaml")
+    if a.on_error != "block":
+        guard = guard.replace("  on_error: block\n", f"  on_error: {a.on_error}\n", 1)
+    print(f"  usage guard on_error: {a.on_error}")
+    guard_id = upsert_workflow(GUARD, guard)
     meter = load("workflows/agent_usage_meter.yaml")
     if SPACE != "default":
         meter = meter.replace("otel-default", f"otel-{SPACE}")
