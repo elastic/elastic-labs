@@ -18,10 +18,12 @@ Workflows, plus a token meter:
   (`deploy.py --enable-tracing` sets it), or conversation IDs in traces are hashed
   and no tokens are attributed.
 
-Tested on: 9.5.6 self-managed (usage guard, mock model), 9.6.0 on Elastic
-Cloud (both guards, real models, space-scoped) and 9.6.0-SNAPSHOT in Docker
-(full deploy and verify, mock model). Not tested: Serverless, ECK or
-ECE, load. Read `docs/FINDINGS.md` before using any other version.
+Requires 9.4 or later for the content guard (pre-execution workflows are GA
+from 9.4) and 9.5 or later for the usage guard. Tested on: 9.5 self-managed
+(usage guard, mock model), 9.6 on Elastic Cloud (both guards, real models,
+space-scoped) and a 9.6 snapshot in Docker (full deploy and verify, mock
+model). Not tested: 9.4, Serverless, ECK or ECE, load. Read
+`docs/FINDINGS.md` before using any other version.
 
 ## What it is, and what it is not
 
