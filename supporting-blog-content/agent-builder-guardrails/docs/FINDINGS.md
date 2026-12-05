@@ -45,8 +45,11 @@ version before relying on any row marked "differs".
   messages can pass the limit by a small margin.
 - Title generation inflates trace-based token totals relative to the per-round
   `model_usage` figure. Trace totals are closer to the provider bill.
-- The guard fails closed. A missing index, missing privilege, or a disabled or
-  deleted workflow blocks every message to every agent in the space. The docs say
+- Agent Builder fails closed when a guard can't run. A disabled or deleted
+  workflow, or inputs that fail validation, block every message to every agent
+  in the space; a user who lacks the privilege to run the workflow is blocked on
+  every agent. A failed lookup inside the usage guard follows `on_error` instead
+  (see the fail-mode results below). The docs say
   a pre-execution workflow still running after 120 seconds is ignored and the run
   continues. On the 9.6.0 snapshot (2026-12-03) it blocked the run instead; see
   the snapshot section below.
