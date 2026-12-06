@@ -20,7 +20,7 @@ Workflows, plus a token meter:
 
 Requires 9.4 or later for the content guard (pre-execution workflows are GA
 from 9.4) and 9.5 or later for the usage guard. Tested on: 9.5 self-managed
-(usage guard, mock model), 9.6 on Elastic Cloud (both guards, real models,
+(usage guard, mock model), pre-release 9.6 on Elastic Cloud (both guards, real models,
 space-scoped) and a 9.6 snapshot in Docker (full deploy and verify, mock
 model). Not tested: 9.4, Serverless, ECK or ECE, load. Read
 `docs/FINDINGS.md` before using any other version.
