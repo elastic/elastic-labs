@@ -123,7 +123,7 @@ steps:
         type: data.set
         with:
           write_failed: >-
-            {%- if steps.upsert.error -%}yes{%- else -%}no{%- endif -%}
+            {%- if variables.write_row == "yes" and steps.upsert.error -%}yes{%- else -%}no{%- endif -%}
       - name: report_write_failed
         type: console
         if: "variables.write_failed : yes"

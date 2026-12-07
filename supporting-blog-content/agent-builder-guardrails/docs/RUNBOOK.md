@@ -1,8 +1,9 @@
 # Runbook
 
+Category: Customer-Delivery (when deployed), Enablement (as a reusable pattern)
 
-Scope: Elastic Stack 9.5.x self-managed and 9.6.0 on Cloud. Re-verify on any other
-version (see FINDINGS.md).
+Scope: Elastic Stack 9.4 and 9.5 self-managed, and pre-release 9.6 on Elastic Cloud.
+Re-verify on any other version (see FINDINGS.md).
 
 ## Ownership
 
@@ -20,7 +21,8 @@ implements them.
 
 ## Prerequisites
 
-- Stack 9.5.6 or later (9.4 is untested) with Workflows enabled
+- Stack 9.4 or later for the guards, 9.5 or later for token quotas (tested on 9.4,
+  9.5 and pre-release 9.6), with Workflows enabled
   (`workflows:ui:enabled`, default on in 9.4+) and an Enterprise license.
 - An admin with wildcard Kibana privileges (superuser) to attach hooks.
 - Trace collection on, with `agentBuilder:tracing:includeRealIds`, if you use the
