@@ -15,7 +15,7 @@ Other workflows in that list are left attached.
 """
 import argparse
 
-from common import SPACE_ID, es, kbn, list_workflows
+from common import SPACE_ID, die, es, kbn, list_workflows
 
 NAMES = ("prompt_guardrail", "agent_usage_guard", "agent_usage_meter")
 INDICES = ("agentbuilder-usage", "agentbuilder-tokens", "agentbuilder-policy")
@@ -87,4 +87,7 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except RuntimeError as e:
+        die(str(e))

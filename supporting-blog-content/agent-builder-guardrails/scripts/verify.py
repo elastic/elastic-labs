@@ -14,7 +14,7 @@ The policy check edits that user's row in agentbuilder-policy, then restores it 
 import argparse
 import sys
 
-from common import es, kbn
+from common import die, es, kbn
 
 failures = []
 
@@ -57,7 +57,7 @@ def main():
     check(
         "clean message is answered",
         s == 200 and "Blocked by policy" not in msg,
-        f"(status {s})",
+        f"(status {s})" if s == 200 else f"(status {s}: {msg[:200]})",
     )
 
     # Test strings are split so secret scanners do not flag this file.
@@ -160,4 +160,7 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except RuntimeError as e:
+        die(str(e))

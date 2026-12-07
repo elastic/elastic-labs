@@ -154,3 +154,39 @@ real models.
   well after the guard finished (65 seconds once, about 20 minutes once). The
   delay was in the title-generation call, which reached the model late; the
   guard execution took about 2 seconds.
+
+## Error handling across 9.4.8, 9.5.6 and 9.6.0-SNAPSHOT (Docker, mock model, 2026-12-07)
+
+The same test set ran on each version: deploy (with the new preflight),
+`verify.py`, forced failures in both guards and the meter, and the connector
+restriction.
+
+- `verify.py` passed on all three. On 9.5.6 the very first clean message after
+  deploy returned HTTP 500 once; the rerun passed. `verify.py` now prints the
+  error message when that check fails.
+- Content guard with an identifier regex that doesn't compile: with
+  `on_error: block` the user got "Content check unavailable: the content guard
+  could not scan your message..."; with `allow` the message was answered. In
+  both modes an AWS key was still blocked by the secrets step, and
+  `report_check_failure` recorded the regex error. Same on all three versions.
+- Usage guard with `agentbuilder-policy` closed: the "Usage check unavailable"
+  reason with `block`, answered with `allow`, on all three versions.
+- 9.4.8 wrote no Agent Builder traces even with `agentBuilder:tracing:enabled`
+  and `includeRealIds` saved, so there is no `traces-agent_builder.otel-*` data
+  stream and no token metering on 9.4. The block list and message quota work.
+- Meter before the trace data stream exists: the search with
+  `ignore_unavailable=true` returns zero shards, `report_no_traces` records it
+  and the `foreach` is skipped. Before this guard the `foreach` failed every
+  minute with "Foreach expression must evaluate to an array".
+- Meter owner lookup: a missing document returns `resource_not_found_exception`
+  and the row is written with an empty user name, as before. Any other error
+  (tested with a closed index, `index_closed_exception`) now skips the write and
+  records `report_skipped`, so a good row isn't overwritten. Verified on 9.5.6
+  and the 9.6 snapshot (9.4.8 has no traces to meter).
+- `genAiSettings:defaultAIConnectorOnly` (Disallow all other connectors) with a
+  default connector set: a converse call naming another connector, or another
+  inference endpoint through `inference_id`, was rejected (HTTP 500 on 9.4.8,
+  HTTP 400 on 9.5.6 and the snapshot) and that model received nothing. With no
+  model given, the agent call and the title call both went to the default. On
+  the snapshot the rejected request still produced two calls to the default
+  model.

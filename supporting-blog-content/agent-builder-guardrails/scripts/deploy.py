@@ -24,7 +24,7 @@ import argparse
 import json
 import pathlib
 
-from common import SPACE_ID, es, kbn, list_workflows
+from common import SPACE_ID, die, es, kbn, list_workflows, version_tuple
 from render import render
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -142,6 +142,23 @@ def set_settings(changes):
     kbn("POST", "/internal/kibana/settings", {"changes": changes})
 
 
+def preflight():
+    """Stop early, with a reason, if the stack can't run the guards."""
+    _, status = kbn("GET", "/api/status")
+    v = status.get("version", {}).get("number", "")
+    if not v:
+        die("could not read the Kibana version from /api/status")
+    if version_tuple(v) < (9, 4):
+        die(f"Kibana {v}: pre-execution workflows need 9.4 or later")
+    _, lic = es("GET", "/_license")
+    kind = lic.get("license", {}).get("type", "")
+    if kind not in ("enterprise", "trial"):
+        die(
+            f"license is '{kind}': Workflows and Agent Builder need Enterprise or a trial"
+        )
+    print(f"  Kibana {v}, license {kind}")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--sample-data", action="store_true")
@@ -151,7 +168,7 @@ def main():
         "--on-error",
         choices=["block", "allow"],
         default="block",
-        help="what the usage guard does when a lookup fails: block (fail closed, default) or allow (fail open)",
+        help="what both guards do when one of their own steps fails: block (fail closed, default) or allow (fail open)",
     )
     g = ap.add_mutually_exclusive_group()
     g.add_argument("--attach", action="store_true")
@@ -160,6 +177,7 @@ def main():
     a = ap.parse_args()
 
     print(f"Space: {SPACE}")
+    preflight()
     print("Indices")
     ensure_usage_pipeline()
     ensure_index("agentbuilder-policy", "setup/index_policy.json")
@@ -169,13 +187,15 @@ def main():
         print("Sample data")
         sample_data()
     print("Workflows")
-    guardrail_id = upsert_workflow(
-        GUARDRAIL, render(json.loads(load("config/guardrail.json")))
-    )
+    guardrail = render(json.loads(load("config/guardrail.json")))
     guard = load("workflows/agent_usage_guard.yaml")
     if a.on_error != "block":
+        guardrail = guardrail.replace(
+            "  on_error: block\n", f"  on_error: {a.on_error}\n", 1
+        )
         guard = guard.replace("  on_error: block\n", f"  on_error: {a.on_error}\n", 1)
-    print(f"  usage guard on_error: {a.on_error}")
+    print(f"  on_error for both guards: {a.on_error}")
+    guardrail_id = upsert_workflow(GUARDRAIL, guardrail)
     guard_id = upsert_workflow(GUARD, guard)
     meter = load("workflows/agent_usage_meter.yaml")
     if SPACE != "default":
@@ -223,4 +243,7 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except RuntimeError as e:
+        die(str(e))

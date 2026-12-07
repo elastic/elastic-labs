@@ -6,10 +6,13 @@ description: >-
   owner, and upserts one row per conversation per day into agentbuilder-tokens.
   Run it as an admin identity: end users must not need trace access. Needs
   agentBuilder:tracing:includeRealIds, or the conversation IDs in traces are
-  hashed and the owner lookup finds nothing. If the trace search fails, the
-  run fails and shows in execution history. If one conversation's upsert
-  fails, the error is kept on that step and the other conversations are still
-  metered.
+  hashed and the owner lookup finds nothing. Before tracing writes its first
+  span the trace data stream doesn't exist; the run then records that with
+  report_no_traces and ends. Any other failed trace search fails the run. If a
+  conversation's owner lookup fails for a reason other than a missing
+  conversation, the meter keeps that conversation's existing row and records
+  the error with report_skipped. A failed upsert is kept on its step and the
+  other conversations are still metered.
 enabled: true
 triggers:
   - type: scheduled
@@ -25,7 +28,7 @@ steps:
         delay: "2s"
     with:
       method: POST
-      path: /traces-agent_builder.otel-default/_search
+      path: /traces-agent_builder.otel-default/_search?ignore_unavailable=true
       body:
         size: 0
         query:
@@ -49,8 +52,25 @@ steps:
                 sum:
                   field: attributes.gen_ai.usage.output_tokens
 
+  # With ignore_unavailable, a missing data stream returns zero shards instead
+  # of an error.
+  - name: trace_check
+    type: data.set
+    with:
+      no_traces: >-
+        {%- if steps.tokens_by_conversation.output._shards.total == 0 -%}yes{%- else -%}no{%- endif -%}
+
+  - name: report_no_traces
+    type: console
+    if: "variables.no_traces : yes"
+    with:
+      message: >-
+        agent_usage_meter: traces-agent_builder.otel-default not found. Turn on
+        agentBuilder:tracing:enabled and agentBuilder:tracing:includeRealIds.
+
   - name: each_conversation
     type: foreach
+    if: "variables.no_traces : no"
     foreach: "${{ steps.tokens_by_conversation.output.aggregations.convs.buckets }}"
     steps:
       - name: owner
@@ -60,8 +80,27 @@ steps:
         with:
           method: GET
           path: "/.chat-conversations/_source/{{ foreach.item.key }}?_source_includes=user_name"
+      # A missing conversation (blocked first message) still gets a row with an
+      # empty user name. Any other lookup failure skips the write, so a good row
+      # from an earlier run isn't overwritten with an empty name.
+      - name: decide
+        type: data.set
+        with:
+          write_row: >-
+            {%- if steps.owner.error -%}
+            {%- assign m = steps.owner.error.message | downcase -%}
+            {%- if m contains 'not_found' or m contains 'not found' or m contains '404' -%}yes{%- else -%}no{%- endif -%}
+            {%- else -%}yes{%- endif -%}
+      - name: report_skipped
+        type: console
+        if: "variables.write_row : no"
+        with:
+          message: >-
+            agent_usage_meter: kept the existing row for conversation
+            {{ foreach.item.key }}; owner lookup failed: {{ steps.owner.error.message }}
       - name: upsert
         type: elasticsearch.request
+        if: "variables.write_row : yes"
         on-failure:
           retry:
             max-attempts: 2
@@ -77,5 +116,5 @@ steps:
             conversation:
               id: "{{ foreach.item.key }}"
             kind: "tokens"
-            tokens_in: "{{ foreach.item.tin.value }}"
-            tokens_out: "{{ foreach.item.tout.value }}"
+            tokens_in: "{{ foreach.item.tin.value | default: 0 }}"
+            tokens_out: "{{ foreach.item.tout.value | default: 0 }}"

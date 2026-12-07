@@ -18,12 +18,13 @@ Workflows, plus a token meter:
   (`deploy.py --enable-tracing` sets it), or conversation IDs in traces are hashed
   and no tokens are attributed.
 
-Requires 9.4 or later for the content guard (pre-execution workflows are GA
-from 9.4) and 9.5 or later for the usage guard. Tested on: 9.5 self-managed
-(usage guard, mock model), pre-release 9.6 on Elastic Cloud (both guards, real models,
-space-scoped) and a 9.6 snapshot in Docker (full deploy and verify, mock
-model). Not tested: 9.4, Serverless, ECK or ECE, load. Read
-`docs/FINDINGS.md` before using any other version.
+Requires 9.4 or later (pre-execution workflows are GA from 9.4). Both guards,
+the block list and the message quota work on 9.4; token quotas need 9.5 or
+later, because 9.4 writes no Agent Builder traces for the meter to read.
+Tested on: 9.4, 9.5 and a 9.6 snapshot in Docker (full deploy, verify and
+forced failures, mock model), and pre-release 9.6 on Elastic Cloud (both
+guards, real models, space-scoped). Not tested: Serverless, ECK or ECE, load.
+Read `docs/FINDINGS.md` before using any other version.
 
 ## What it is, and what it is not
 
@@ -73,12 +74,24 @@ It applies to every agent in the space. A guard that can't run at all (disabled,
 deleted, or not runnable by the user) blocks all of them, so read
 `docs/RUNBOOK.md` and test in a non-production space first.
 
-If a lookup inside the usage guard fails, the `on_error` constant decides.
-`block` (default) stops the message with a reason such as "Usage check
-unavailable: the usage guard could not read your usage limits from
-agentbuilder-policy". `allow` lets the message through. Set it with
-`uv run deploy.py --on-error allow`. Either way the `report_lookup_failure` step
-records what failed.
+If one of a guard's own steps fails, its `on_error` constant decides. `block`
+(default) stops the message with a reason: "Content check unavailable: the
+content guard could not scan your message" when a pattern step fails (for
+example after an edit leaves an invalid regex), or "Usage check unavailable:
+the usage guard could not read your usage limits from agentbuilder-policy" when
+a lookup fails. `allow` lets the message through. A secret found by a pattern
+step that did run is still blocked. Set both guards with
+`uv run deploy.py --on-error allow`. Either way `report_check_failure` or
+`report_lookup_failure` records what failed.
+
+The meter skips work it can't do safely: before tracing writes its first span
+it records `report_no_traces` and ends, and if a conversation's owner lookup
+fails for any reason other than a missing conversation it keeps that
+conversation's existing row and records `report_skipped`.
+
+`deploy.py` checks the Kibana version and license before it changes anything,
+and the scripts report connection, authentication and privilege errors with a
+hint instead of a stack trace.
 
 Before attaching, edit `config/guardrail.json` (identifier regex and markers,
 restricted phrases, the redirect text, injection phrases), then run

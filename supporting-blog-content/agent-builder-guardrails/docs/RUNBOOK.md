@@ -59,7 +59,13 @@ Monitoring (build these alerts, none are shipped):
   `report_lookup_failure` (search workflow step executions by step ID). The
   run itself completes, so a failed-run alert misses these. With
   `on_error: allow` this is the only sign that limits are not enforced.
-- Meter workflow failures or no successful run in 10 minutes.
+- Pattern step failures inside `prompt_guardrail`: any execution of
+  `report_check_failure`. Usually an edited regex that no longer compiles; with
+  `on_error: block` every clean message is stopped until it is fixed.
+- Meter workflow failures or no successful run in 10 minutes. Also watch the
+  meter's `report_no_traces` (tracing is off or has written nothing yet) and
+  `report_skipped` (an owner lookup failed, so that conversation's row was left
+  as it was).
 - Usage index growth.
 
 Retention: add an ILM policy to `agentbuilder-usage` and `agentbuilder-tokens` (for example 35 days).
@@ -124,7 +130,9 @@ Cause: the attached guard is failing, disabled or deleted. Every message to
 every agent in the space fails until it is removed from the setting. If users
 instead see "Usage check unavailable: ...", the usage guard is running but a
 lookup fails; the message names the index, and `report_lookup_failure` in the
-execution history has the error.
+execution history has the error. "Content check unavailable: ..." means a
+pattern step in the content guard failed; `report_check_failure` has the regex
+error.
 
 1. Detach: Stack Management, AI, GenAI Settings, Agent Builder, clear the
    Pre-execution workflow selection. Or: `uv run scripts/teardown.py` (detaches

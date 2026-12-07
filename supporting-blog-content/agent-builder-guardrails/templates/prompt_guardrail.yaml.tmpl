@@ -2,6 +2,10 @@ version: "1"
 name: prompt_guardrail
 description: Stops the agent run before any LLM call in the agent loop when the message contains a secret, a restricted identifier, a restricted topic or a prompt-injection phrase. Captures markers only, never the sensitive value.
 enabled: true
+consts:
+  # block: if a pattern step fails (for example an invalid edited regex), stop
+  # the message with an explanation (fail closed). allow: let it through.
+  on_error: block
 tags: ["agent-builder", "guardrail", "pre-execution"]
 triggers:
   - type: manual
@@ -17,6 +21,8 @@ steps:
     type: data.regexExtract
     source: "${{ inputs.prompt | default: ' ' }}"
     errorIfNoMatch: false
+    on-failure:
+      continue: true
     with:
       pattern: '(?<marker>\bAKIA(?=[0-9A-Z]{16}\b)|-----BEGIN [A-Z ]{0,20}PRIVATE KEY-----|(?<=\b\d{3})-(?=\d{2}-\d{4}\b))'
       fields:
@@ -28,6 +34,8 @@ steps:
     type: data.regexExtract
     source: "${{ inputs.prompt | default: ' ' | downcase }}"
     errorIfNoMatch: false
+    on-failure:
+      continue: true
     with:
       pattern: '__IDENTIFIER_PATTERN__'
       fields:
@@ -46,6 +54,8 @@ steps:
 __IDENTIFIER_BRANCHES__
         {%- elsif __RESTRICTED_CONDITION__ -%}RESTRICTED
         {%- elsif __INJECTION_CONDITION__ -%}a prompt-injection phrase
+        {%- elsif steps.detect_secrets.error or steps.detect_identifiers.error -%}
+        {%- if consts.on_error == 'allow' -%}none{%- else -%}CHECK_FAILED{%- endif -%}
         {%- else -%}none
         {%- endif -%}
 
@@ -58,6 +68,19 @@ __IDENTIFIER_BRANCHES__
     with:
       should_block: >-
         {%- if variables.blocked_reason == 'none' -%}no{%- else -%}yes{%- endif -%}
+      check_failed: >-
+        {%- if steps.detect_secrets.error or steps.detect_identifiers.error -%}yes{%- else -%}no{%- endif -%}
+
+  # Records which pattern step failed in the execution history. It sits before
+  # block_request so that block_request stays the last step.
+  - name: report_check_failure
+    type: console
+    if: "variables.check_failed : yes"
+    with:
+      message: >-
+        prompt_guardrail pattern step failed (on_error={{ consts.on_error }}):
+        secrets={{ steps.detect_secrets.error.message }}
+        identifiers={{ steps.detect_identifiers.error.message }}
 
   - name: block_request
     type: data.set
@@ -65,6 +88,7 @@ __IDENTIFIER_BRANCHES__
     with:
       abort: true
       abort_message: >-
-        {%- if variables.blocked_reason == 'RESTRICTED' -%}Blocked by policy: this assistant is not approved for requests about that kind of record. __RESTRICTED_MESSAGE__
+        {%- if variables.blocked_reason == 'CHECK_FAILED' -%}Content check unavailable: the content guard could not scan your message. Try again in a minute. If this keeps happening, contact your platform team.
+        {%- elsif variables.blocked_reason == 'RESTRICTED' -%}Blocked by policy: this assistant is not approved for requests about that kind of record. __RESTRICTED_MESSAGE__
         {%- else -%}Blocked by policy: your message contains {{ variables.blocked_reason }}. Remove it and send the message again.
         {%- endif -%}

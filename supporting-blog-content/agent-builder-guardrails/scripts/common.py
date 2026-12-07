@@ -44,16 +44,27 @@ def _request(
     kw = _auth(user, password)
     headers = dict(KBN_HEADERS)
     headers.update(kw.pop("headers", {}))
-    r = requests.request(
-        method,
-        base + path,
-        headers=headers,
-        data=json.dumps(body) if body is not None else None,
-        timeout=timeout,
-        **kw,
-    )
+    try:
+        r = requests.request(
+            method,
+            base + path,
+            headers=headers,
+            data=json.dumps(body) if body is not None else None,
+            timeout=timeout,
+            **kw,
+        )
+    except requests.exceptions.RequestException as e:
+        raise RuntimeError(
+            f"cannot reach {base} ({type(e).__name__}). Check KIBANA_URL and ES_URL."
+        ) from e
     if ok and r.status_code not in ok:
-        raise RuntimeError(f"{method} {path} -> {r.status_code}: {r.text[:500]}")
+        hint = {
+            401: " Authentication failed: check ADMIN_USER and ADMIN_PASSWORD, or KIBANA_API_KEY.",
+            403: " The user lacks a privilege for this call.",
+        }.get(r.status_code, "")
+        raise RuntimeError(
+            f"{method} {path} -> {r.status_code}.{hint} Response: {r.text[:500]}"
+        )
     try:
         return r.status_code, r.json() if r.text else {}
     except ValueError:
@@ -67,6 +78,12 @@ def kbn(method, path, body=None, user=None, password=None, ok=(200, 201, 204)):
 
 def es(method, path, body=None, user=None, password=None, ok=(200, 201, 204)):
     return _request(ES_URL, method, path, body, user, password, ok)
+
+
+def version_tuple(v):
+    """'9.5.6' or '9.6.0-SNAPSHOT' -> (9, 5)."""
+    major, minor = v.split(".")[:2]
+    return int(major), int(minor)
 
 
 def die(msg):
