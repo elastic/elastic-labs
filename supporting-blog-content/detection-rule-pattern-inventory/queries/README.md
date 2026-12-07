@@ -573,6 +573,8 @@ POST security-rule-inventory-default/_search
 
 A rule with `resolved.status: ok` and `resolved.data_source_count: 0` has no data stream, index or alias to read after its exclusions apply. This differs from Query 7b, which uses document counts in the `count_window`: a data stream that exists but received nothing in the window counts as zero data in 7b and as a data source here.
 
+`_resolve/index` leaves out indices the run user cannot read and returns no error. If the same rows have `source.count_status: error`, the run user is probably missing `read` on those patterns, and the empty result says nothing about the data.
+
 ```console
 POST _query
 {

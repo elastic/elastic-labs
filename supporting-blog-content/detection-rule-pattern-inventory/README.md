@@ -4,7 +4,7 @@ Supporting code for the Elastic Security Labs article "Which detection rules hav
 
 An Elastic Workflow reads every enabled detection rule in a Kibana space, writes one document per rule and index pattern to the `security-rule-inventory-default` data stream, and counts the documents behind each pattern. It also resolves each rule's pattern list, exclusions included, to the data streams it reads today. You can then ask which enabled rules have no data, and which rules read a given data stream.
 
-Tested on Elastic Stack 9.4.8 and 9.5.6. On 9.4, read [Kibana 9.4](#kibana-94) first.
+Tested on Elastic Stack 9.4.8, 9.5.6 and 9.6.0-SNAPSHOT. On 9.4, read [Kibana 9.4](#kibana-94) first.
 
 ## Contents
 
@@ -21,17 +21,36 @@ Tested on Elastic Stack 9.4.8 and 9.5.6. On 9.4, read [Kibana 9.4](#kibana-94) f
 ## Requirements
 
 - Elastic Stack 9.4 or later, with Elastic Workflows [turned on](https://www.elastic.co/docs/explore-analyze/workflows/get-started/setup) and a subscription that includes it.
-- In the space you inventory, Kibana privileges `Analytics > Workflows` (All to save, Read and Execute to run), `Security > Detection & Response: Read` and `Management > Data Views: Read`.
-- Elasticsearch privileges `create_doc` and `view_index_metadata` on `security-rule-inventory-*`, `read` and `view_index_metadata` on the index patterns your rules use (for `_count` and `_resolve/index`), and the `read_pipeline` cluster privilege.
+- The privileges in the next section, for each part you use.
+
+## Privileges
+
+Each part runs with a different user's privileges, so you can give each one its own role. Kibana privileges apply in the space you inventory. Each set below was tested as a least privilege user on 9.4.8, 9.5.6 and 9.6.0-SNAPSHOT, except the `force: true` additions, which follow the [Elasticsearch privileges reference](https://www.elastic.co/docs/reference/elasticsearch/security-privileges).
+
+| Part | Runs as | Kibana | Elasticsearch |
+|---|---|---|---|
+| Setup workflow | The user who runs it | `Analytics > Workflows: All`, `Management > Data View Management: All` | Cluster: `manage_pipeline`, `manage_index_templates`, and `manage_ilm` for the bundled ILM policy (`read_ilm` for your own policy, neither for `none`). Indices `security-rule-inventory-*`: `create_index`, `view_index_metadata`. |
+| Inventory workflow | The user who starts a manual run. For scheduled runs, the user who last saved or enabled the workflow | `Analytics > Workflows: Read` with the `Execute` sub-feature privilege (`All` to save or enable), `Security > Rules and Exceptions: Read` | Cluster: `read_pipeline`. Indices `security-rule-inventory-*`: `create_doc`, `view_index_metadata`. Every index pattern your rules use: `read`. |
+| Failure log workflow | The user of the failed inventory run, not the user who saved it | `Analytics > Workflows: All` for the user who saves and enables it | Nothing beyond the inventory role: `create_doc` on `security-rule-inventory-*` covers `security-rule-inventory-failures`. |
+| Dashboard | Each viewer | `Analytics > Dashboard: Read` | Indices `security-rule-inventory-*`: `read`. This has to cover `security-rule-inventory-failures` too, because every panel joins on it. |
+| Dashboard import | The user who sends the `dashboard/` requests | `Analytics > Dashboard: All`, plus `Management > Data View Management: All` if setup did not create the data view | None |
+
+Setup with `force: true` on an existing data stream also changes its mappings and settings, and can roll it over or recreate it. That path also needs `manage` and `manage_ilm` on `security-rule-inventory-*`.
+
+`read` on a rule's patterns covers both `_count` and `_resolve/index`. Without it, `source.count_status` is `error` for those patterns, but `_resolve/index` leaves out what the user cannot see and returns no error, so `resolved.data_sources` is empty. Check `source.count_status` before you read an empty `resolved.data_sources` as "this rule reads nothing".
+
+A live run with a missing privilege fails before it reads rules, with a message that names the privilege: `view_index_metadata` on `security-rule-inventory-*` (data stream check), `read_pipeline` (pipeline check) or `Rules and Exceptions: Read` (rule read). Without `create_doc` the bulk write fails, and the failure log run fails with it, because it runs as the same user.
 
 ## Setup
 
 1. In Kibana, go to **Workflows** and create a workflow from `workflows/detection-rule-inventory-setup.yaml`. Run it once with the defaults. Set `ilm_policy` to `none` if you don't want the bundled ILM policy, or to the name of an existing policy.
 2. Create a workflow from `workflows/detection-rule-inventory-failure-log.yaml` and enable it.
-3. Create a workflow from `workflows/detection-rule-inventory.yaml`. Run it manually with `dry_run: true` first. A dry run reads rules and counts patterns but writes nothing, so it checks your privileges.
+3. Create a workflow from `workflows/detection-rule-inventory.yaml`. Run it manually with `dry_run: true` first. A dry run reads rules and counts patterns but writes nothing, so it checks the read privileges. It does not check `create_doc` or the data stream.
 4. Run it once with `dry_run: false`, then enable the workflow to turn on the daily schedule.
 
-A scheduled run uses an API key that belongs to the user who last saved or enabled the workflow. Save and enable it as a least privilege user that has only the privileges listed above.
+A scheduled run uses an API key that belongs to the user who last saved or enabled the workflow. Save and enable it as a least privilege user that has only the inventory privileges listed above.
+
+A manual run that shows as `skipped` means another execution with the same concurrency key (one per space) is still marked as running, for example after Kibana restarted during a run. Cancel that execution from the workflow's **Executions** list and run again.
 
 To create the dashboard, send the bodies in `dashboard/` to Kibana. Replace `<kibana-url>` and `<api-key>`:
 

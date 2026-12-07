@@ -7,10 +7,13 @@ tags: ["security", "detection-rules", "inventory", "error-handler"]
 # Requirements: run the setup workflow first. It creates the
 # security-rule-inventory-failures template and lookup index.
 #
-# Privileges: a workflows.failed run uses the privileges of the failed run, so
-# the inventory scheduling user needs create_doc on security-rule-inventory-*
-# (already required by the inventory workflow). Save and enable this workflow in
-# every space where the inventory workflow runs. Dashboard viewers need read on
+# Privileges: a workflows.failed run uses the privileges of the failed run, not
+# those of the user who saved this workflow. The inventory run user therefore
+# needs create_doc on security-rule-inventory-failures, which create_doc on
+# security-rule-inventory-* (already required by the inventory workflow)
+# covers. The user who saves and enables this workflow needs Analytics >
+# Workflows: All and no Elasticsearch privileges. Save and enable it in every
+# space where the inventory workflow runs. Dashboard viewers need read on
 # security-rule-inventory-failures; without it every dashboard panel errors.
 #
 # run.id is the failed execution ID, the same value as run.id on the inventory

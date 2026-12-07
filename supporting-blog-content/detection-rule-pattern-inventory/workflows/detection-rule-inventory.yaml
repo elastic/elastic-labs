@@ -9,15 +9,20 @@
 # Required privileges for the run user (manual runs) or the user who last saved
 # the workflow (scheduled runs):
 #   Kibana, in the inventoried space:
-#     Analytics > Workflows: Read and Execute (All to save or enable)
-#     Security > Detection & Response: Read      GET /api/detection_engine/rules/_find
-#     Management > Data Views: Read              GET /api/data_views
-#     Access to the space itself                 GET /api/spaces/space/<space_id>
+#     Analytics > Workflows: Read + Execute sub-feature (All to save or enable)
+#     Security > Rules and Exceptions: Read      GET /api/detection_engine/rules/_find
+#     GET /api/data_views and GET /api/spaces/space/<space_id> need nothing more
+#       on 9.4.8, 9.5.6 and 9.6.0-SNAPSHOT. If GET /api/data_views returns 403,
+#       add Management > Data View Management: Read.
 #   Elasticsearch:
-#     security-rule-inventory-*: create_doc, view_index_metadata
-#     every index pattern the rules reference: read (for _count) and
-#       view_index_metadata (for _resolve/index)
-#     cluster: read_pipeline
+#     security-rule-inventory-*: create_doc (bulk write), view_index_metadata
+#       (data stream check)
+#     cluster: read_pipeline (pipeline check)
+#     every index pattern the rules reference: read. It covers both _count and
+#       _resolve/index. Without it, _count fails (count_status: error) but
+#       _resolve/index returns no names and no error, so resolved.data_sources
+#       is empty.
+#   The Failure Log workflow runs as this same user when a run fails.
 #
 # Live runs check the data stream, its template and the pipeline before reading
 # rules, and fail with the fix.

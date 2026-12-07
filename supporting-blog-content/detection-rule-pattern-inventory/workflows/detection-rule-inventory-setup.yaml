@@ -4,7 +4,23 @@ description: "Idempotently creates or updates the ingest pipeline, index templat
 enabled: false
 tags: ["security", "detection-rules", "inventory", "setup"]
 
-# Manual trigger only. Never schedule this workflow.
+# Manual trigger only. Never schedule this workflow. The Run action works while
+# the workflow is disabled, so it can stay disabled.
+#
+# Required privileges for the user who runs it:
+#   Kibana, in space_id:
+#     Analytics > Workflows: All
+#     Management > Data View Management: All    data view create and update
+#   Elasticsearch:
+#     cluster: manage_pipeline, manage_index_templates
+#     cluster: manage_ilm for the bundled policy, read_ilm for your own policy,
+#       neither for ilm_policy: none
+#     security-rule-inventory-*: create_index (data stream and failure lookup
+#       index), view_index_metadata (existence checks)
+#     force: true on an existing data stream also needs manage and manage_ilm
+#       on security-rule-inventory-* (_mapping, _settings, _ilm/remove,
+#       _rollover, and delete for recreate_destructive)
+#
 # Error handling: read checks use on-failure: continue and a guard. Every write
 # has a fallback workflow.fail that names the failed asset and says what was
 # already applied. Writes do not retry.
