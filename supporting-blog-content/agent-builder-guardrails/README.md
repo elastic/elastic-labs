@@ -87,7 +87,8 @@ step that did run is still blocked. Set both guards with
 The meter skips work it can't do safely: before tracing writes its first span
 it records `report_no_traces` and ends, and if a conversation's owner lookup
 fails for any reason other than a missing conversation it keeps that
-conversation's existing row and records `report_skipped`.
+conversation's existing row and records `report_skipped`. A row it can't
+write is recorded with `report_write_failed`.
 
 `deploy.py` checks the Kibana version and license before it changes anything,
 and the scripts report connection, authentication and privilege errors with a

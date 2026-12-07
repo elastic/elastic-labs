@@ -190,3 +190,9 @@ restriction.
   model given, the agent call and the title call both went to the default. On
   the snapshot the rejected request still produced two calls to the default
   model.
+- Meter with `agentbuilder-tokens` write-blocked (9.6 snapshot): every
+  conversation's upsert failed with `cluster_block_exception`, and the new
+  `report_write_failed` step recorded each one. The run completed. After the
+  block was lifted the next run wrote all rows and reported nothing.
+- `deploy.py --trace-user-data` on 9.4.8 saved `agentBuilder:tracing:includeUserData`
+  without error, although 9.4 doesn't use it.

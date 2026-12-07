@@ -11,8 +11,9 @@ description: >-
   report_no_traces and ends. Any other failed trace search fails the run. If a
   conversation's owner lookup fails for a reason other than a missing
   conversation, the meter keeps that conversation's existing row and records
-  the error with report_skipped. A failed upsert is kept on its step and the
-  other conversations are still metered.
+  the error with report_skipped. A failed upsert is recorded with
+  report_write_failed and the other conversations are still metered. The run
+  still completes in these cases, so alert on the report steps.
 enabled: true
 triggers:
   - type: scheduled
@@ -118,3 +119,15 @@ steps:
             kind: "tokens"
             tokens_in: "{{ foreach.item.tin.value | default: 0 }}"
             tokens_out: "{{ foreach.item.tout.value | default: 0 }}"
+      - name: write_check
+        type: data.set
+        with:
+          write_failed: >-
+            {%- if steps.upsert.error -%}yes{%- else -%}no{%- endif -%}
+      - name: report_write_failed
+        type: console
+        if: "variables.write_failed : yes"
+        with:
+          message: >-
+            agent_usage_meter: could not write the row for conversation
+            {{ foreach.item.key }}: {{ steps.upsert.error.message }}

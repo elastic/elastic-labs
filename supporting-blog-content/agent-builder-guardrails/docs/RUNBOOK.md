@@ -65,7 +65,8 @@ Monitoring (build these alerts, none are shipped):
 - Meter workflow failures or no successful run in 10 minutes. Also watch the
   meter's `report_no_traces` (tracing is off or has written nothing yet) and
   `report_skipped` (an owner lookup failed, so that conversation's row was left
-  as it was).
+  as it was) and `report_write_failed` (a row couldn't be written to
+  `agentbuilder-tokens`). The meter run completes in all three cases.
 - Usage index growth.
 
 Retention: add an ILM policy to `agentbuilder-usage` and `agentbuilder-tokens` (for example 35 days).
