@@ -145,7 +145,7 @@ steps:
     with:
       index: agentbuilder-usage
       document:
-        "@timestamp": "{{ now | date: '%Y-%m-%dT%H:%M:%SZ' }}"
+        "@timestamp": "{{ now | date: '%Y-%m-%dT%H:%M:%SZ', 'UTC' }}"
         user:
           name: "{{ variables.username }}"
         agent:

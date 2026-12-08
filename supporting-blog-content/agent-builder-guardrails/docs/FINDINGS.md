@@ -15,7 +15,8 @@ version before relying on any row marked "differs".
 | Trace user attribution | `attributes.user.name` or `.hash` | no user field on any span |
 | User data setting | `agentBuilder:tracing:includeUserData` | `includeRealNames` and `includeRealIds` |
 | `settings.run_as` service accounts | 9.6, not on Serverless | not available; hooks run as the end user |
-| `{{ now }}` | ISO timestamp | JS date string; pipe it through the `date` filter with an ISO format string |
+| `{{ now }}` | ISO timestamp | JS date string in Kibana's local timezone; use `{{ now \| date: '%Y-%m-%dT%H:%M:%SZ', 'UTC' }}` |
+| `settings.timezone` | sets the timezone for the Liquid `date` filter | accepted, but `date` still used Kibana's local timezone on 9.4.8, 9.5.6 and 9.6.0-SNAPSHOT |
 
 ## Gotchas that cost time
 
@@ -196,3 +197,19 @@ restriction.
   block was lifted the next run wrote all rows and reported nothing.
 - `deploy.py --trace-user-data` on 9.4.8 saved `agentBuilder:tracing:includeUserData`
   without error, although 9.4 doesn't use it.
+
+## Timestamps on a non-UTC Kibana host (9.4.8, 9.5.6, 9.6.0-SNAPSHOT, Docker, 2026-12-09)
+
+Kibana ran with `TZ=Australia/Sydney` (UTC+11); Elasticsearch stayed in UTC.
+
+- `{{ now | date: '%Y-%m-%dT%H:%M:%SZ' }}` rendered local time with a literal `Z`,
+  11 hours ahead of UTC, on all three versions. `settings.timezone: UTC` was
+  accepted and changed nothing.
+- `{{ now | date: '%Y-%m-%dT%H:%M:%SZ', 'UTC' }}` rendered UTC on all three.
+  `%z` also gives a correct offset, and `%s` gives epoch seconds.
+- Effect before the fix: on a host east of UTC, rows were stamped in the future
+  and counted against two UTC days. On a host west of UTC, rows can fall before
+  `now/d` and not count. The meter's daily token row ID used the local day.
+- The guard and meter now pass `'UTC'` to every `date` filter. With the fix, the
+  guard's usage row landed in the UTC day on all three versions, and the meter's
+  token row ID used the UTC day on 9.5.6 and 9.6.0-SNAPSHOT (9.4.8 writes no traces).

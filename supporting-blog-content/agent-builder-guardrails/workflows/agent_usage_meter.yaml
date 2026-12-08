@@ -109,9 +109,9 @@ steps:
           continue: true
         with:
           method: PUT
-          path: "/agentbuilder-tokens/_doc/tok-{{ foreach.item.key }}-{{ now | date: '%Y%m%d' }}"
+          path: "/agentbuilder-tokens/_doc/tok-{{ foreach.item.key }}-{{ now | date: '%Y%m%d', 'UTC' }}"
           body:
-            "@timestamp": "{{ now | date: '%Y-%m-%dT%H:%M:%SZ' }}"
+            "@timestamp": "{{ now | date: '%Y-%m-%dT%H:%M:%SZ', 'UTC' }}"
             user:
               name: "{{ steps.owner.output.user_name }}"
             conversation:

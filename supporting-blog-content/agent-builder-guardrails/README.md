@@ -163,9 +163,16 @@ runs with an API key, so the guard can't filter by role name itself. The API
 key does keep the user's roles, and with them the DLS.
 
 If a user is in several groups that have rows, give those rows different
-`precedence` values, or the guard picks between them arbitrarily. Superusers
-and other roles without DLS on `agentbuilder-policy` see every group row, so
-test with a real end user.
+`precedence` values, or the guard picks between them arbitrarily.
+
+DLS applies only if every role that reads `agentbuilder-policy` has it. If any
+of a user's roles grants read on the index without DLS, Elasticsearch drops DLS
+for that user. That includes superusers, the built-in `viewer` and `editor`
+roles (they read every index whose name doesn't start with a dot) and any
+custom role with read on `*` or `agentbuilder-*`. Those users see every group
+row, so without a user row of their own they get the highest-precedence group
+row instead of `_default`. Give them a user row, or keep those roles away from
+Agent Builder users, and test with a real end user's roles.
 
 ## Rollback
 
