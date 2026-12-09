@@ -202,6 +202,7 @@ restriction.
 
 Kibana ran with `TZ=Australia/Sydney` (UTC+11); Elasticsearch stayed in UTC.
 
+- Raw `{{ now }}` rendered a JavaScript date string in local time on all three.
 - `{{ now | date: '%Y-%m-%dT%H:%M:%SZ' }}` rendered local time with a literal `Z`,
   11 hours ahead of UTC, on all three versions. `settings.timezone: UTC` was
   accepted and changed nothing.

@@ -137,9 +137,10 @@ execution history has the error. "Content check unavailable: ..." means a
 pattern step in the content guard failed; `report_check_failure` has the regex
 error.
 
-1. Detach: Stack Management, AI, GenAI Settings, Agent Builder, clear the
-   Pre-execution workflow selection. Or: `uv run scripts/teardown.py` (detaches
-   first).
+1. Detach: Stack Management, AI, GenAI Settings, Agent Builder, deselect the
+   failing guard under Pre-execution workflow. Clearing the whole selection also
+   detaches other teams' workflows. Or: `uv run scripts/teardown.py` (detaches
+   only its own IDs first).
 2. Fix the cause. Common ones: index missing, user lacks the role, workflow
    disabled, a Kibana upgrade changed inputs.
 3. Re-attach with `deploy.py --attach` after `verify.py` passes.
@@ -147,7 +148,7 @@ error.
 ## Rollback
 
 `uv run scripts/teardown.py` detaches then deletes the three workflows.
-`--drop-data` also removes the usage and policy indices and destroys history.
+`--drop-data` also removes the usage, tokens and policy indices and destroys history.
 `--drop-role` removes this space from the `ab_user` role, and deletes the role
 once no space uses it. Take a snapshot first if you want to keep usage.
 
