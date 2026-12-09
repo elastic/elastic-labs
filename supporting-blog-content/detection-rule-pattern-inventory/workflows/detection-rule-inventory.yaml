@@ -12,16 +12,18 @@
 #     Analytics > Workflows: Read + Execute sub-feature (All to save or enable)
 #     Security > Rules and Exceptions: Read      GET /api/detection_engine/rules/_find
 #     GET /api/data_views and GET /api/spaces/space/<space_id> need nothing more
-#       on 9.4.8, 9.5.6 and 9.6.0-SNAPSHOT. If GET /api/data_views returns 403,
+#       on 9.4.8, 9.5.6 and 9.6.0. If GET /api/data_views returns 403,
 #       add Management > Data View Management: Read.
 #   Elasticsearch:
 #     security-rule-inventory-*: create_doc (bulk write), view_index_metadata
 #       (data stream check)
 #     cluster: read_pipeline (pipeline check)
 #     every index pattern the rules reference: read. It covers both _count and
-#       _resolve/index. Without it, _count fails (count_status: error) but
-#       _resolve/index returns no names and no error, so resolved.data_sources
-#       is empty.
+#       _resolve/index. Both use ignore_unavailable=true, so without read
+#       resolved.data_sources is empty with no error. On 9.4.8 and 9.5.6 _count
+#       fails (count_status: error); on 9.6.0 it returns 0 (count_status: ok),
+#       which looks like a zero-data rule. Check with
+#       POST _security/user/_has_privileges as the run user.
 #   The Failure Log workflow runs as this same user when a run fails.
 #
 # Live runs check the data stream, its template and the pipeline before reading

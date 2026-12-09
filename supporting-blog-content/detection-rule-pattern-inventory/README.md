@@ -4,7 +4,7 @@ Supporting code for the Elastic Security Labs article "Which detection rules hav
 
 An Elastic Workflow reads every enabled detection rule in a Kibana space, writes one document per rule and index pattern to the `security-rule-inventory-default` data stream, and counts the documents behind each pattern. It also resolves each rule's pattern list, exclusions included, to the data streams it reads today. You can then ask which enabled rules have no data, and which rules read a given data stream.
 
-Tested on Elastic Stack 9.4.8, 9.5.6 and 9.6.0-SNAPSHOT. On 9.4, read [Kibana 9.4](#kibana-94) first.
+Tested on Elastic Stack 9.4.8, 9.5.6 and 9.6.0. On 9.4, read [Kibana 9.4](#kibana-94) first.
 
 ## Contents
 
@@ -25,7 +25,7 @@ Tested on Elastic Stack 9.4.8, 9.5.6 and 9.6.0-SNAPSHOT. On 9.4, read [Kibana 9.
 
 ## Privileges
 
-Each part runs with a different user's privileges, so you can give each one its own role. Kibana privileges apply in the space you inventory. Each set below was tested as a least privilege user on 9.4.8, 9.5.6 and 9.6.0-SNAPSHOT, except the `force: true` additions, which follow the [Elasticsearch privileges reference](https://www.elastic.co/docs/reference/elasticsearch/security-privileges).
+Each part runs with a different user's privileges, so you can give each one its own role. Kibana privileges apply in the space you inventory. Each set below was tested as a least privilege user on 9.4.8, 9.5.6 and 9.6.0, except the `force: true` additions, which follow the [Elasticsearch privileges reference](https://www.elastic.co/docs/reference/elasticsearch/security-privileges).
 
 | Part | Runs as | Kibana | Elasticsearch |
 |---|---|---|---|
@@ -37,7 +37,16 @@ Each part runs with a different user's privileges, so you can give each one its 
 
 Setup with `force: true` on an existing data stream also changes its mappings and settings, and can roll it over or recreate it. That path also needs `manage` and `manage_ilm` on `security-rule-inventory-*`.
 
-`read` on a rule's patterns covers both `_count` and `_resolve/index`. Without it, `source.count_status` is `error` for those patterns, but `_resolve/index` leaves out what the user cannot see and returns no error, so `resolved.data_sources` is empty. Check `source.count_status` before you read an empty `resolved.data_sources` as "this rule reads nothing".
+`read` on a rule's patterns covers both `_count` and `_resolve/index`. Both requests use `ignore_unavailable=true`, so a pattern the run user cannot read gives an empty `resolved.data_sources` with no error. What happens to the count depends on the version: on 9.4.8 and 9.5.6, `source.count_status` is `error`; on 9.6.0 the count comes back as 0 with `count_status: ok`, so the rule looks like a zero-data rule. Before you act on zero-data rules, check the run user's access to their patterns:
+
+```console
+POST _security/user/_has_privileges
+{
+  "index": [{ "names": ["logs-aws.cloudtrail-*", "logs-okta*"], "privileges": ["read"] }]
+}
+```
+
+Run it as the run user (for scheduled runs, the user who last saved or enabled the workflow). Any pattern with `"read": false` needs `read` added to that user's role.
 
 A live run with a missing privilege fails before it reads rules, with a message that names the privilege: `view_index_metadata` on `security-rule-inventory-*` (data stream check), `read_pipeline` (pipeline check) or `Rules and Exceptions: Read` (rule read). Without `create_doc` the bulk write fails, and the failure log run fails with it, because it runs as the same user.
 
