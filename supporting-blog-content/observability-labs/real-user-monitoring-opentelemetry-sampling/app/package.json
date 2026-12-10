@@ -1,0 +1,16 @@
+{
+  "name": "bean-box-rum",
+  "version": "1.4.0",
+  "private": true,
+  "description": "Sample shop used as the target of the real user monitoring lab",
+  "main": "server.js",
+  "scripts": {
+    "start": "node --import @elastic/opentelemetry-node server.js"
+  },
+  "dependencies": {
+    "@elastic/opentelemetry-node": "^1"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}
