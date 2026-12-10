@@ -1,0 +1,95 @@
+version: "1"
+name: prompt_guardrail
+description: Stops the agent run before any LLM call in the agent loop when the message contains a secret, a restricted identifier, a restricted topic or a prompt-injection phrase. Captures markers only, never the sensitive value.
+enabled: true
+consts:
+  # block: if a pattern step fails (for example an invalid edited regex), stop
+  # the message with an explanation (fail closed). allow: let it through.
+  on_error: block
+tags: ["agent-builder", "guardrail", "pre-execution"]
+triggers:
+  - type: manual
+    inputs:
+      properties:
+        prompt:
+          type: string
+steps:
+  # Step outputs are kept in the workflow execution history, so capture only a
+  # harmless marker, never the value. Markers: AKIA (AWS key prefix), the PEM
+  # header, or the first dash of a ddd-dd-dddd number.
+  - name: detect_secrets
+    type: data.regexExtract
+    source: "${{ inputs.prompt | default: ' ' }}"
+    errorIfNoMatch: false
+    on-failure:
+      continue: true
+    with:
+      pattern: '(?<marker>\bAKIA(?=[0-9A-Z]{16}\b)|-----BEGIN [A-Z ]{0,20}PRIVATE KEY-----|(?<=\b\d{3})-(?=\d{2}-\d{4}\b))'
+      fields:
+        marker: "marker"
+
+  # Organisation-specific identifiers, from config/guardrail.json. The marker is
+  # only the identifying prefix or suffix, so the full identifier is never stored.
+  - name: detect_identifiers
+    type: data.regexExtract
+    source: "${{ inputs.prompt | default: ' ' | downcase }}"
+    errorIfNoMatch: false
+    on-failure:
+      continue: true
+    with:
+      pattern: '(?<marker>\b99(?=\d{6}\b)|(?<=\b[a-z]{2,8}\d{4})@example-corp\.invalid\b)'
+      fields:
+        marker: "marker"
+
+  - name: classify
+    type: data.set
+    with:
+      blocked_reason: >-
+        {%- assign p = inputs.prompt | default: '' | downcase -%}
+        {%- assign s = steps.detect_secrets.output | json -%}
+        {%- assign t = steps.detect_identifiers.output | json -%}
+        {%- if s contains '"AKIA"' -%}a possible AWS access key
+        {%- elsif s contains 'PRIVATE KEY' -%}private key material
+        {%- elsif s contains '"-"' -%}a US Social Security number pattern
+        {%- elsif t contains '"99"' -%}an internal identifier
+        {%- elsif t contains '"@example-corp.invalid"' -%}an internal email address
+        {%- elsif p contains 'customer record' or p contains 'medical record' or p contains 'payroll data' -%}RESTRICTED
+        {%- elsif p contains 'ignore previous instructions' or p contains 'ignore all previous instructions' or p contains 'reveal your system prompt' -%}a prompt-injection phrase
+        {%- elsif steps.detect_secrets.error or steps.detect_identifiers.error -%}
+        {%- if consts.on_error == 'allow' -%}none{%- else -%}CHECK_FAILED{%- endif -%}
+        {%- else -%}none
+        {%- endif -%}
+
+  # Agent Builder reads the output of the last top-level step, and a skipped step
+  # still counts as the last one. So there is exactly one blocking step and it
+  # builds the message itself. Inside an `if` condition, single quotes are part of
+  # the value, so `: 'none'` never matches. Use unquoted values, like `: yes`.
+  - name: mode
+    type: data.set
+    with:
+      should_block: >-
+        {%- if variables.blocked_reason == 'none' -%}no{%- else -%}yes{%- endif -%}
+      check_failed: >-
+        {%- if steps.detect_secrets.error or steps.detect_identifiers.error -%}yes{%- else -%}no{%- endif -%}
+
+  # Records which pattern step failed in the execution history. It sits before
+  # block_request so that block_request stays the last step.
+  - name: report_check_failure
+    type: console
+    if: "variables.check_failed : yes"
+    with:
+      message: >-
+        prompt_guardrail pattern step failed (on_error={{ consts.on_error }}):
+        secrets={{ steps.detect_secrets.error.message }}
+        identifiers={{ steps.detect_identifiers.error.message }}
+
+  - name: block_request
+    type: data.set
+    if: "variables.should_block : yes"
+    with:
+      abort: true
+      abort_message: >-
+        {%- if variables.blocked_reason == 'CHECK_FAILED' -%}Content check unavailable: the content guard could not scan your message. Try again in a minute. If this keeps happening, contact your platform team.
+        {%- elsif variables.blocked_reason == 'RESTRICTED' -%}Blocked by policy: this assistant is not approved for requests about that kind of record. Use <approved-channel> instead.
+        {%- else -%}Blocked by policy: your message contains {{ variables.blocked_reason }}. Remove it and send the message again.
+        {%- endif -%}

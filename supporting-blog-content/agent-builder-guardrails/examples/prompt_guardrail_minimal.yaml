@@ -1,0 +1,52 @@
+version: "1"
+name: prompt_guardrail
+description: Stops the agent loop before it starts when a message contains a secret or a prompt-injection phrase.
+enabled: true
+triggers:
+  - type: manual
+    inputs:
+      properties:
+        prompt:
+          type: string
+steps:
+  # Step output is kept in the execution history, so capture a harmless marker,
+  # never the value: the AKIA prefix, the PEM header, or one dash of ddd-dd-dddd.
+  - name: detect_secrets
+    type: data.regexExtract
+    source: "${{ inputs.prompt | default: ' ' }}"
+    errorIfNoMatch: false
+    with:
+      pattern: '(?<marker>\bAKIA(?=[0-9A-Z]{16}\b)|-----BEGIN [A-Z ]{0,20}PRIVATE KEY-----|(?<=\b\d{3})-(?=\d{2}-\d{4}\b))'
+      fields:
+        marker: "marker"
+
+  - name: classify
+    type: data.set
+    with:
+      blocked_reason: >-
+        {%- assign p = inputs.prompt | default: '' | downcase -%}
+        {%- assign s = steps.detect_secrets.output | json -%}
+        {%- if s contains '"AKIA"' -%}a possible AWS access key
+        {%- elsif s contains 'PRIVATE KEY' -%}private key material
+        {%- elsif s contains '"-"' -%}a US Social Security number pattern
+        {%- elsif p contains 'ignore previous instructions' or p contains 'reveal your system prompt' -%}a prompt-injection phrase
+        {%- else -%}none
+        {%- endif -%}
+
+  # Inside an `if`, single quotes are part of the value, so `: 'none'` never
+  # matches. Compare against an unquoted value instead.
+  - name: mode
+    type: data.set
+    with:
+      should_block: >-
+        {%- if variables.blocked_reason == 'none' -%}no{%- else -%}yes{%- endif -%}
+
+  # The last top-level step decides. Exactly one blocking step, and it builds
+  # its own message.
+  - name: block_request
+    type: data.set
+    if: "variables.should_block : yes"
+    with:
+      abort: true
+      abort_message: >-
+        Blocked by policy: your message contains {{ variables.blocked_reason }}. Remove it and send the message again.
