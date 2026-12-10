@@ -1,0 +1,80 @@
+version: "1"
+name: "Detection Rule Pattern Inventory Failure Log"
+description: "Records each failed run of the Detection Rule Pattern Inventory workflow in the security-rule-inventory-failures lookup index, so the dashboard can exclude partial runs."
+enabled: true
+tags: ["security", "detection-rules", "inventory", "error-handler"]
+
+# Requirements: run the setup workflow first. It creates the
+# security-rule-inventory-failures template and lookup index.
+#
+# Privileges: a workflows.failed run uses the privileges of the failed run, not
+# those of the user who saved this workflow. The inventory run user therefore
+# needs create_doc on security-rule-inventory-failures, which create_doc on
+# security-rule-inventory-* (already required by the inventory workflow)
+# covers. The user who saves and enables this workflow needs Analytics >
+# Workflows: All and no Elasticsearch privileges. Save and enable it in every
+# space where the inventory workflow runs. Dashboard viewers need read on
+# security-rule-inventory-failures; without it every dashboard panel errors.
+#
+# run.id is the failed execution ID, the same value as run.id on the inventory
+# documents. The dashboard joins on it (LOOKUP JOIN) to drop runs that failed
+# after writing some pages. Every other field is under failure.* and there is no
+# @timestamp, because joined fields replace inventory fields of the same name.
+# The document _id is also the execution ID, so a retry cannot write a duplicate.
+consts:
+  failure_index: "security-rule-inventory-failures"
+
+triggers:
+  - type: workflows.failed
+    on:
+      condition: 'event.workflow.name : "Detection Rule Pattern Inventory" and event.workflow.isErrorHandler : false'
+
+steps:
+  - name: write_failure
+    type: elasticsearch.request
+    timeout: "30s"
+    on-failure:
+      retry:
+        max-attempts: 2
+        delay: "2s"
+        strategy: exponential
+        max-delay: "10s"
+        jitter: true
+      fallback:
+        - name: classify_write_error
+          type: data.set
+          with:
+            already_recorded: "{% if steps.write_failure.error.message contains 'version_conflict_engine_exception' %}yes{% else %}no{% endif %}"
+        - name: log_already_recorded
+          type: console
+          if: "variables.already_recorded : yes"
+          with:
+            message: "Failed run {{ event.execution.id }} was already recorded in {{ consts.failure_index }}."
+        - name: fail_write_failure
+          type: workflow.fail
+          if: "variables.already_recorded : no"
+          with:
+            message: "Could not record failed run {{ event.execution.id }} of '{{ event.workflow.name }}' (space {{ event.workflow.spaceId }}{% if event.error.stepName %}, step {{ event.error.stepName }}{% endif %}: {{ event.error.message }}) in {{ consts.failure_index }}. Run the setup workflow, or grant the inventory user create_doc on it. Error: {{ steps.write_failure.error.message }}"
+      continue: true
+    with:
+      method: "PUT"
+      path: "/{{ consts.failure_index }}/_create/{{ event.execution.id | url_encode }}"
+      body:
+        run:
+          id: "{{ event.execution.id }}"
+        failure:
+          started_at: "${{ event.execution.startedAt }}"
+          failed_at: "${{ event.execution.failedAt | default: event.timestamp }}"
+          space_id: "{{ event.workflow.spaceId | default: event.spaceId }}"
+          workflow_id: "{{ event.workflow.id }}"
+          workflow_name: "{{ event.workflow.name }}"
+          message: "{{ event.error.message }}"
+          step_name: "${{ event.error.stepName }}"
+          step_id: "${{ event.error.stepId }}"
+          step_execution_id: "${{ event.error.stepExecutionId }}"
+          handler_execution_id: "{{ execution.id }}"
+
+  - name: log_recorded
+    type: console
+    with:
+      message: "Recorded failed run {{ event.execution.id }} of '{{ event.workflow.name }}'{% if event.error.stepName %} at step {{ event.error.stepName }}{% endif %} in {{ consts.failure_index }}."

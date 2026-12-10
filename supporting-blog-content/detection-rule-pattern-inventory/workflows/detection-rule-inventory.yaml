@@ -1,0 +1,949 @@
+# Requirements. Create these with the setup workflow
+# (detection-rule-inventory-setup.yaml) or from the files listed, in this order:
+#   1. ILM policy       optional: security-rule-inventory   index/ilm.json
+#                       (or your own policy, or none)
+#   2. Ingest pipeline  detection-rule-inventory            index/pipeline.json
+#   3. Index template   security-rule-inventory             index/template.json
+#   4. Data stream      security-rule-inventory-default
+#
+# Required privileges for the run user (manual runs) or the user who last saved
+# the workflow (scheduled runs):
+#   Kibana, in the inventoried space:
+#     Analytics > Workflows: Read + Execute sub-feature (All to save or enable)
+#     Security > Rules and Exceptions: Read      GET /api/detection_engine/rules/_find
+#     GET /api/data_views and GET /api/spaces/space/<space_id> need nothing more
+#       on 9.4.8, 9.5.6 and 9.6.0. If GET /api/data_views returns 403,
+#       add Management > Data View Management: Read.
+#   Elasticsearch:
+#     security-rule-inventory-*: create_doc (bulk write), view_index_metadata
+#       (data stream check)
+#     cluster: read_pipeline (pipeline check)
+#     every index pattern the rules reference: read. It covers both _count and
+#       _resolve/index. Both use ignore_unavailable=true, so without read
+#       resolved.data_sources is empty with no error. On 9.4.8 and 9.5.6 _count
+#       fails (count_status: error); on 9.6.0 it returns 0 (count_status: ok),
+#       which looks like a zero-data rule. Check with
+#       POST _security/user/_has_privileges as the run user.
+#   The Failure Log workflow runs as this same user when a run fails.
+#
+# Live runs check the data stream, its template and the pipeline before reading
+# rules, and fail with the fix.
+#
+# Error handling:
+#   Step: the data view and rule reads retry with exponential backoff, then a guard
+#     fails the run with the cause. Precondition checks do not retry, so a missing
+#     asset fails fast. A failed _count is recorded as count_status error and the
+#     run goes on. The bulk write never retries (create is not idempotent).
+#   Workflow: no settings.on-failure, because data and Liquid steps fail the same
+#     way on every attempt.
+#   Cross-workflow: the Failure Log workflow (workflows.failed) records each
+#     failed run in security-rule-inventory-failures, keyed by run.id.
+#   Retry conditions are not used: on 9.5.6, steps.<name>.error has only type and
+#     message (no status), so a condition such as error.status : 429 never matches.
+version: "1"
+name: "Detection Rule Pattern Inventory"
+description: "Fetches enabled Kibana detection rules, resolves index patterns (direct, data view, ES|QL FROM, or none), and appends one document per rule and pattern to security-rule-inventory-default."
+enabled: false
+tags: ["security", "detection-rules", "inventory"]
+
+settings:
+  timeout: "5m"
+  concurrency:
+    key: "detection-rule-pattern-inventory-{{ inputs.space_id | default: 'default' }}"
+    strategy: "drop"
+    max: 1
+
+consts:
+  per_page: 100
+  # Must equal paginate_rules max-iterations.limit.
+  max_pages: 100
+  target_index: "security-rule-inventory-default"
+  target_index_template: "security-rule-inventory"
+  target_pipeline: "detection-rule-inventory"
+
+# Inputs sit under the manual trigger, where the Kibana 9.5 editor requires them. The 9.4
+# editor expects them at the top level instead, as a list (inputs: - name: space_id ...),
+# and shows "Property inputs is not allowed" until they move. Runs work either way.
+triggers:
+  - type: scheduled
+    with:
+      every: "24h"
+  - type: manual
+    inputs:
+      properties:
+        space_id:
+          type: string
+          default: "default"
+        dry_run:
+          type: boolean
+          default: false
+        count_window:
+          type: string
+          default: "24h"
+          description: "Time window for _count requests: all, or a number followed by s, m, h, d, w, or y (for example 24h or 7d)."
+
+steps:
+  # Scheduled runs carry no inputs, so every input read has a default.
+  - name: resolve_inputs
+    type: data.set
+    with:
+      space_id: "{{ inputs.space_id | default: 'default' | strip }}"
+      dry_run: "${{ inputs.dry_run | default: false }}"
+      count_window: "{{ inputs.count_window | default: '24h' | strip | downcase }}"
+
+  # ---------------------------------------------------------------------------
+  # Guard clauses: inputs and preconditions, checked before any rule is read.
+  # ---------------------------------------------------------------------------
+  - name: match_space_id
+    type: data.regexExtract
+    source: "{{ variables.space_id }}"
+    errorIfNoMatch: false
+    with:
+      pattern: '^(?<id>[a-z0-9_-]{1,100})$'
+      fields:
+        id: "id"
+
+  # Input is lowercased, so "M" (months) is not available. Use 30d instead.
+  - name: match_count_window
+    type: data.regexExtract
+    source: "{{ variables.count_window }}"
+    errorIfNoMatch: false
+    with:
+      pattern: '^(?<w>all|[1-9][0-9]{0,5}[smhdwy])$'
+      fields:
+        w: "w"
+
+  - name: check_inputs
+    type: data.set
+    with:
+      space_id_ok: "${{ steps.match_space_id.output.id != nil }}"
+      count_window_ok: "${{ steps.match_count_window.output.w != nil }}"
+
+  - name: fail_invalid_space_id
+    type: workflow.fail
+    if: "variables.space_id_ok : false"
+    with:
+      message: "Invalid space_id '{{ variables.space_id }}'. Use a Kibana space ID made of lowercase letters, digits, '_' or '-'."
+
+  - name: fail_invalid_count_window
+    type: workflow.fail
+    if: "variables.count_window_ok : false"
+    with:
+      message: "Invalid count_window '{{ variables.count_window }}'. Use 'all' or a number followed by s, m, h, d, w, or y (for example 24h or 7d)."
+
+  # Unknown spaces return 200 from /s/<id>/api/data_views and a misleading 403
+  # from _find, so existence is checked through the Spaces API.
+  - name: check_space
+    type: kibana.request
+    timeout: "30s"
+    on-failure:
+      continue: true
+    with:
+      method: GET
+      path: "/api/spaces/space/{{ variables.space_id }}"
+
+  # Null checks use if steps with Liquid conditions: KQL existence checks
+  # (field : *) misreport arrays of objects.
+  - name: guard_space_exists
+    type: if
+    condition: "${{ steps.check_space.output.id == nil }}"
+    steps:
+      - name: fail_space_not_found
+        type: workflow.fail
+        with:
+          message: "Kibana space '{{ variables.space_id }}' does not exist or the run user cannot access it. Error: {{ steps.check_space.error.message | default: 'none' }}"
+
+  # Needs view_index_metadata on the target. Skipped in dry_run, which writes nothing.
+  - name: check_target
+    type: elasticsearch.request
+    timeout: "30s"
+    if: "variables.dry_run : false"
+    on-failure:
+      continue: true
+    with:
+      method: GET
+      path: "/_data_stream/{{ consts.target_index }}"
+
+  - name: guard_target_exists
+    type: if
+    condition: "${{ variables.dry_run != true and steps.check_target.output == nil }}"
+    steps:
+      - name: fail_target_missing
+        type: workflow.fail
+        with:
+          message: "Target data stream '{{ consts.target_index }}' is missing or not readable. Run the Detection Rule Pattern Inventory Setup workflow, or grant the run user view_index_metadata on security-rule-inventory-*. Error: {{ steps.check_target.error.message | default: 'none' }}"
+
+  # Elasticsearch blocks deleting a template that a data stream uses, but a
+  # higher-priority template can still take over the next rollover.
+  - name: guard_target_template
+    type: if
+    condition: "${{ variables.dry_run != true and steps.check_target.output.data_streams[0].template != consts.target_index_template }}"
+    steps:
+      - name: fail_target_template
+        type: workflow.fail
+        with:
+          message: "Data stream '{{ consts.target_index }}' uses index template '{{ steps.check_target.output.data_streams[0].template }}', expected '{{ consts.target_index_template }}'. Remove or reprioritise the other template, or rerun the setup workflow."
+
+  # Needs cluster read_pipeline. A missing pipeline returns 404 with an empty {} body.
+  - name: check_pipeline
+    type: elasticsearch.request
+    timeout: "30s"
+    if: "variables.dry_run : false"
+    on-failure:
+      continue: true
+    with:
+      method: GET
+      path: "/_ingest/pipeline/{{ consts.target_pipeline }}"
+
+  - name: guard_pipeline_exists
+    type: if
+    condition: "${{ variables.dry_run != true and steps.check_pipeline.output[consts.target_pipeline] == nil }}"
+    steps:
+      - name: fail_pipeline_missing
+        type: workflow.fail
+        with:
+          message: "Ingest pipeline '{{ consts.target_pipeline }}' is missing or not readable. Run the Detection Rule Pattern Inventory Setup workflow, or grant the run user the read_pipeline cluster privilege. Error: {% assign m = steps.check_pipeline.error.message | default: 'none' %}{% if m == '{}' %}pipeline not found (HTTP 404){% else %}{{ m }}{% endif %}"
+
+  # Built once per run and reused by every _count request.
+  - name: build_count_body
+    type: data.parseJson
+    source: >-
+      {% if variables.count_window == 'all' %}{}{% else %}{"query":{"range":{"@timestamp":{"gte":{{ 'now-' | append: variables.count_window | json }}}}}}{% endif %}
+
+  - name: init_run
+    type: data.set
+    with:
+      api_prefix: "{% if variables.space_id == 'default' %}{% else %}/s/{{ variables.space_id }}{% endif %}"
+      page: 1
+      has_more: true
+      max_rules: "${{ consts.per_page | times: consts.max_pages }}"
+      expected_rules: 0
+      pages_processed: 0
+      total_rules: 0
+      total_docs: 0
+      total_index_pattern: 0
+      total_data_view: 0
+      total_esql: 0
+      total_none: 0
+      esql_docs: []
+      dv_docs: []
+      count_body: "${{ steps.build_count_body.output }}"
+      # Cross-page caches: normalised pattern -> {count, status}, data_view_id -> {count, status}.
+      pattern_counts: "${{ '{}' | json_parse }}"
+      dv_counts: "${{ '{}' | json_parse }}"
+      total_count_requests: 0
+      total_count_errors: 0
+      # Cross-page cache: comma-joined rule pattern list -> {status, names}.
+      resolved_lists: "${{ '{}' | json_parse }}"
+      total_resolve_requests: 0
+      total_resolve_errors: 0
+
+  - name: fetch_data_views
+    type: kibana.request
+    timeout: "30s"
+    on-failure:
+      retry:
+        max-attempts: 2
+        delay: "2s"
+        strategy: exponential
+        max-delay: "10s"
+        jitter: true
+      continue: true
+    with:
+      method: GET
+      path: "{{ variables.api_prefix }}/api/data_views"
+
+  - name: guard_data_views
+    type: if
+    condition: "${{ steps.fetch_data_views.output.data_view == nil }}"
+    steps:
+      - name: fail_data_views
+        type: workflow.fail
+        with:
+          message: "Could not list data views in space '{{ variables.space_id }}'. The run user needs Data Views read in this space. Error: {{ steps.fetch_data_views.error.message | default: 'response has no data_view array' }}"
+
+  # ---------------------------------------------------------------------------
+  # Page through enabled rules. Each page is classified, fanned out into
+  # inventory documents, counted, and (unless dry_run) written with one bulk call.
+  # ---------------------------------------------------------------------------
+  - name: paginate_rules
+    type: while
+    condition: "${{ variables.has_more == true }}"
+    max-iterations:
+      limit: 100
+      on-limit: fail
+    steps:
+      - name: reset_page_accumulators
+        type: data.set
+        with:
+          esql_docs: []
+          dv_docs: []
+
+      - name: fetch_rules_page
+        type: kibana.request
+        timeout: "60s"
+        on-failure:
+          retry:
+            max-attempts: 2
+            delay: "2s"
+            strategy: exponential
+            max-delay: "10s"
+            jitter: true
+          continue: true
+        with:
+          method: GET
+          path: "{{ variables.api_prefix }}/api/detection_engine/rules/_find"
+          query:
+            page: "${{ variables.page }}"
+            per_page: "${{ consts.per_page }}"
+            filter: "alert.attributes.enabled: true"
+            sort_field: "createdAt"
+            sort_order: "asc"
+
+      - name: guard_rules_page
+        type: if
+        condition: "${{ steps.fetch_rules_page.output.total == nil or steps.fetch_rules_page.output.data == nil }}"
+        steps:
+          - name: fail_rules_page
+            type: workflow.fail
+            with:
+              message: "Could not fetch page {{ variables.page }} of enabled rules in space '{{ variables.space_id }}'. The run user needs Security Rules read in this space. Error: {{ steps.fetch_rules_page.error.message | default: 'response has no data or total field' }}"
+
+      # Checked on page 1, before anything is written.
+      - name: record_expected_rules
+        type: data.set
+        if: "variables.page : 1"
+        with:
+          expected_rules: "${{ steps.fetch_rules_page.output.total }}"
+
+      - name: fail_too_many_rules
+        type: workflow.fail
+        if: "variables.expected_rules > {{ variables.max_rules }}"
+        with:
+          message: "Space '{{ variables.space_id }}' has {{ variables.expected_rules }} enabled rules, above the limit of {{ variables.max_rules }} (per_page x max_pages). Nothing was written. Raise consts.max_pages and paginate_rules max-iterations together."
+
+      # Defines the document's rule object and one src_kind per rule. Source
+      # fields that do not apply are left out here; build_page_sources writes
+      # them as null, because "${{ nil }}" renders as {}.
+      - name: classify_rules
+        type: data.map
+        items: "${{ steps.fetch_rules_page.output.data }}"
+        with:
+          fields:
+            ri: "${{ index }}"
+            src_kind: >-
+              {% if item.type == 'esql' %}esql{% elsif item.data_view_id != nil and item.data_view_id != '' %}data_view{% elsif item.index != nil and item.index.size > 0 %}index_pattern{% else %}none{% endif %}
+            src_index: "${{ item.index }}"
+            src_data_view_id: "${{ item.data_view_id }}"
+            rule:
+              id: "${{ item.id }}"
+              rule_id: "${{ item.rule_id }}"
+              name: "${{ item.name }}"
+              type: "${{ item.type }}"
+              severity: "${{ item.severity }}"
+              risk_score: "${{ item.risk_score }}"
+              language: "${{ item.language }}"
+              interval: "${{ item.interval }}"
+              tags: "${{ item.tags }}"
+              author: "${{ item.author }}"
+              machine_learning_job_id: "${{ item.machine_learning_job_id }}"
+              version: "${{ item.version }}"
+              revision: "${{ item.revision }}"
+              enabled: "${{ item.enabled }}"
+              immutable: "${{ item.immutable }}"
+              updated_at: "${{ item.updated_at }}"
+              created_at: "${{ item.created_at }}"
+              query: "${{ item.query }}"
+              threat: "${{ item.threat }}"
+              related_integrations: "${{ item.related_integrations }}"
+              required_fields: "${{ item.required_fields }}"
+
+      - name: filter_index_pattern_rules
+        type: data.filter
+        items: "${{ steps.classify_rules.output }}"
+        with:
+          condition: 'item.src_kind : "index_pattern"'
+
+      - name: filter_data_view_rules
+        type: data.filter
+        items: "${{ steps.classify_rules.output }}"
+        with:
+          condition: 'item.src_kind : "data_view"'
+
+      - name: filter_esql_rules
+        type: data.filter
+        items: "${{ steps.classify_rules.output }}"
+        with:
+          condition: 'item.src_kind : "esql"'
+
+      - name: filter_none_rules
+        type: data.filter
+        items: "${{ steps.classify_rules.output }}"
+        with:
+          condition: 'item.src_kind : "none"'
+
+      # -- 1. index_pattern: one document per entry in rule.index ------------
+      - name: map_index_pattern_nested
+        type: data.map
+        items: "${{ steps.filter_index_pattern_rules.output }}"
+        with:
+          fields:
+            docs:
+              $map:
+                items: "${{ item.src_index }}"
+                item: "pat"
+                index: "pat_idx"
+              ri: "${{ item.ri }}"
+              source:
+                kind: "index_pattern"
+                pattern: "{{ pat | default: '' }}"
+
+      - name: flatten_index_pattern_docs
+        type: data.concat
+        arrays:
+          - "${{ steps.map_index_pattern_nested.output | map: 'docs' }}"
+        with:
+          flatten: 1
+
+      # -- 2. data_view: one document per pattern in the data view title -----
+      - name: process_data_view_rules
+        type: foreach
+        foreach: "${{ steps.filter_data_view_rules.output }}"
+        steps:
+          - name: match_dv
+            type: data.find
+            items: "${{ steps.fetch_data_views.output.data_view }}"
+            with:
+              condition: 'item.id : "{{ foreach.item.src_data_view_id }}"'
+              errorIfEmpty: false
+
+          - name: split_dv_title
+            type: data.map
+            items: "${{ steps.match_dv.output.item.title | default: '' | split: ',' }}"
+            with:
+              fields:
+                cleaned: "{{ item | strip }}"
+
+          - name: keep_nonempty_dv_patterns
+            type: data.filter
+            items: "${{ steps.split_dv_title.output }}"
+            with:
+              condition: 'not item.cleaned : ""'
+
+          - name: count_dv_patterns
+            type: data.set
+            with:
+              n: "${{ steps.keep_nonempty_dv_patterns.output | size }}"
+
+          - name: branch_dv_has_patterns
+            type: if
+            condition: "${{ steps.count_dv_patterns.output.n > 0 }}"
+            steps:
+              - name: build_dv_docs
+                type: data.map
+                items: "${{ steps.keep_nonempty_dv_patterns.output }}"
+                with:
+                  fields:
+                    ri: "${{ foreach.item.ri }}"
+                    source:
+                      kind: "data_view"
+                      pattern: "{{ item.cleaned }}"
+                      data_view_id: "{{ foreach.item.src_data_view_id }}"
+                      data_view_title: "{{ steps.match_dv.output.item.title | default: '' }}"
+
+              - name: append_dv_docs
+                type: data.set
+                with:
+                  dv_docs: "${{ variables.dv_docs | concat: steps.build_dv_docs.output }}"
+            else:
+              # Data view missing or its title is empty: record the rule as kind none.
+              - name: log_dv_missing
+                type: console
+                with:
+                  message: "WARNING data view '{{ foreach.item.src_data_view_id }}' for rule '{{ foreach.item.rule.id }}' was not found in space '{{ variables.space_id }}' or has an empty title. Recorded as kind none."
+
+              - name: build_dv_fallback
+                type: data.set
+                with:
+                  fallback_doc:
+                    ri: "${{ foreach.item.ri }}"
+                    source:
+                      kind: "none"
+                      data_view_id: "{{ foreach.item.src_data_view_id }}"
+
+              - name: append_dv_fallback
+                type: data.set
+                with:
+                  dv_docs: "${{ variables.dv_docs | push: steps.build_dv_fallback.output.fallback_doc }}"
+
+      # -- 3. esql: one document per FROM source ------------------------------
+      # data.regex* steps reject lazy quantifiers (*?, +?) as a ReDoS risk, so
+      # comments are stripped in two stages: /* */ in Liquid, // by regex.
+      - name: process_esql_rules
+        type: foreach
+        foreach: "${{ steps.filter_esql_rules.output }}"
+        steps:
+          - name: strip_esql_comments
+            type: data.regexReplace
+            source: >-
+              {% assign bparts = foreach.item.rule.query | default: '' | split: '/*' %}{{ bparts[0] }}{% for bp in bparts offset:1 %} {{ bp | split: '*/' | slice: 1, 100 | join: '*/' }}{% endfor %}
+            with:
+              pattern: '//[^\r\n]*'
+              replacement: " "
+              flags: "g"
+
+          - name: strip_esql_metadata
+            type: data.regexReplace
+            source: "{{ steps.strip_esql_comments.output | split: '|' | first }}"
+            with:
+              pattern: '\s+metadata\b[\s\S]*$'
+              replacement: ""
+              flags: "i"
+
+          # No match (for example a ROW query) falls through to kind none.
+          - name: extract_esql_from
+            type: data.regexExtract
+            source: "${{ steps.strip_esql_metadata.output }}"
+            errorIfNoMatch: false
+            with:
+              pattern: '^\s*from\s+(?<sources>[\s\S]+)$'
+              fields:
+                sources: "sources"
+              flags: "i"
+
+          - name: split_raw_esql_patterns
+            type: data.map
+            items: "${{ steps.extract_esql_from.output.sources | default: '' | split: ',' }}"
+            with:
+              fields:
+                cleaned: >-
+                  {{ item | strip | remove: '`' | remove: '"' | remove: "'" }}
+
+          - name: keep_nonempty_esql_patterns
+            type: data.filter
+            items: "${{ steps.split_raw_esql_patterns.output }}"
+            with:
+              condition: 'not item.cleaned : ""'
+
+          - name: count_esql_patterns
+            type: data.set
+            with:
+              n: "${{ steps.keep_nonempty_esql_patterns.output | size }}"
+
+          - name: branch_esql_has_patterns
+            type: if
+            condition: "${{ steps.count_esql_patterns.output.n > 0 }}"
+            steps:
+              - name: build_esql_docs
+                type: data.map
+                items: "${{ steps.keep_nonempty_esql_patterns.output }}"
+                with:
+                  fields:
+                    ri: "${{ foreach.item.ri }}"
+                    source:
+                      kind: "esql"
+                      pattern: "{{ item.cleaned }}"
+
+              - name: append_esql_docs
+                type: data.set
+                with:
+                  esql_docs: "${{ variables.esql_docs | concat: steps.build_esql_docs.output }}"
+            else:
+              - name: build_esql_fallback
+                type: data.set
+                with:
+                  fallback_doc:
+                    ri: "${{ foreach.item.ri }}"
+                    source:
+                      kind: "none"
+
+              - name: append_esql_fallback
+                type: data.set
+                with:
+                  esql_docs: "${{ variables.esql_docs | push: steps.build_esql_fallback.output.fallback_doc }}"
+
+      # -- 4. none: one pattern-less document per rule ------------------------
+      - name: map_none_docs
+        type: data.map
+        items: "${{ steps.filter_none_rules.output }}"
+        with:
+          fields:
+            ri: "${{ item.ri }}"
+            source:
+              kind: "none"
+
+      - name: combine_page_docs
+        type: data.concat
+        arrays:
+          - "${{ steps.flatten_index_pattern_docs.output }}"
+          - "${{ variables.esql_docs }}"
+          - "${{ variables.dv_docs }}"
+          - "${{ steps.map_none_docs.output }}"
+
+      # Counted by final source.kind, so fallback documents count as none.
+      - name: count_kind_index_pattern
+        type: data.filter
+        items: "${{ steps.combine_page_docs.output }}"
+        with:
+          condition: 'item.source.kind : "index_pattern"'
+
+      - name: count_kind_data_view
+        type: data.filter
+        items: "${{ steps.combine_page_docs.output }}"
+        with:
+          condition: 'item.source.kind : "data_view"'
+
+      - name: count_kind_esql
+        type: data.filter
+        items: "${{ steps.combine_page_docs.output }}"
+        with:
+          condition: 'item.source.kind : "esql"'
+
+      - name: count_kind_none
+        type: data.filter
+        items: "${{ steps.combine_page_docs.output }}"
+        with:
+          condition: 'item.source.kind : "none"'
+
+      # -- Cached _count requests ---------------------------------------------
+      # Each distinct pattern and data view is counted once per run. A failed
+      # count is recorded as {count: null, status: "error"} and the run goes on.
+      #
+      # norm mirrors the ingest pipeline (trim, lowercase, drop one leading "-"),
+      # because counting the raw "-..." exclusion text returns 0.
+      - name: normalize_page_docs
+        type: data.map
+        items: "${{ steps.combine_page_docs.output }}"
+        with:
+          fields:
+            ri: "${{ item.ri }}"
+            source: "${{ item.source }}"
+            norm: >-
+              {% assign p = item.source.pattern | default: '' | strip | downcase %}{% assign c = p | slice: 0, 1 %}{% if c == '-' %}{{ p | slice: 1, 100000 | strip }}{% else %}{{ p }}{% endif %}
+
+      # Distinct, uncached, non-empty patterns on this page as a JSON string array.
+      - name: build_pattern_worklist
+        type: data.parseJson
+        source: >-
+          [{% assign seen = '' | split: ',' %}{% assign sep = '' %}{% for d in steps.normalize_page_docs.output %}{% assign p = d.norm %}{% if p != '' and variables.pattern_counts[p] == nil %}{% unless seen contains p %}{% assign seen = seen | push: p %}{{ sep }}{{ p | json }}{% assign sep = ',' %}{% endunless %}{% endif %}{% endfor %}]
+
+      - name: count_patterns
+        type: foreach
+        foreach: "${{ steps.build_pattern_worklist.output }}"
+        steps:
+          # elasticsearch.request ignores with.params on Kibana 9.5.6, so the
+          # query string is in the path. url_encode must not see a comma list:
+          # an encoded comma fails the request.
+          - name: count_pattern
+            type: elasticsearch.request
+            timeout: "30s"
+            on-failure:
+              continue: true
+            with:
+              method: "POST"
+              path: "/{{ foreach.item | url_encode }}/_count?ignore_unavailable=true&allow_no_indices=true&expand_wildcards=open,hidden"
+              body: "${{ variables.count_body }}"
+
+          # _count returns 200 with a partial count when shards fail, so any
+          # shard failure is an error, not a low count.
+          - name: record_pattern_count
+            type: data.parseJson
+            source: >-
+              {% assign r = steps.count_pattern.output %}{% assign ok = false %}{% if r.count != nil and r['_shards'].failed == 0 %}{% assign ok = true %}{% endif %}{"map":{ {% for kv in variables.pattern_counts %}{{ kv[0] | json }}:{{ kv[1] | json }},{% endfor %}{{ foreach.item | json }}:{% if ok %}{"count":{{ r.count }},"status":"ok"}{% else %}{"count":null,"status":"error"}{% endif %} },"err":{% if ok %}0{% else %}1{% endif %},"reason":{% if ok %}""{% elsif r.count != nil %}{{ r['_shards'].failed | append: ' of ' | append: r['_shards'].total | append: ' shards failed: ' | append: r['_shards'].failures[0].reason.reason | json }}{% else %}{{ steps.count_pattern.error.message | default: 'no response' | json }}{% endif %}}
+
+          - name: log_pattern_count_error
+            type: console
+            if: "steps.record_pattern_count.output.err : 1"
+            with:
+              message: "COUNT_ERROR pattern='{{ foreach.item }}' space='{{ variables.space_id }}' reason: {{ steps.record_pattern_count.output.reason }}"
+
+          - name: store_pattern_count
+            type: data.set
+            with:
+              pattern_counts: "${{ steps.record_pattern_count.output.map }}"
+              total_count_requests: "${{ variables.total_count_requests | plus: 1 }}"
+              total_count_errors: "${{ variables.total_count_errors | plus: steps.record_pattern_count.output.err }}"
+
+      # Distinct, uncached data views with a non-empty title. Each part of the
+      # title is url_encoded on its own and the commas stay literal.
+      - name: build_dv_worklist
+        type: data.parseJson
+        source: >-
+          [{% assign seen = '' | split: ',' %}{% assign sep = '' %}{% for d in steps.normalize_page_docs.output %}{% if d.source.kind == 'data_view' %}{% assign id = d.source.data_view_id %}{% assign t = d.source.data_view_title | default: '' | strip | downcase %}{% if t != '' and id != nil and variables.dv_counts[id] == nil %}{% unless seen contains id %}{% assign seen = seen | push: id %}{% assign parts = t | split: ',' %}{% capture path %}{% assign psep = '' %}{% for part in parts %}{% assign sp = part | strip %}{% if sp != '' %}{{ psep }}{{ sp | url_encode }}{% assign psep = ',' %}{% endif %}{% endfor %}{% endcapture %}{{ sep }}{"id":{{ id | json }},"title":{{ t | json }},"path":{{ path | json }}}{% assign sep = ',' %}{% endunless %}{% endif %}{% endif %}{% endfor %}]
+
+      - name: count_data_views
+        type: foreach
+        foreach: "${{ steps.build_dv_worklist.output }}"
+        steps:
+          - name: count_data_view
+            type: elasticsearch.request
+            timeout: "30s"
+            on-failure:
+              continue: true
+            with:
+              method: "POST"
+              path: "/{{ foreach.item.path }}/_count?ignore_unavailable=true&allow_no_indices=true&expand_wildcards=open,hidden"
+              body: "${{ variables.count_body }}"
+
+          - name: record_dv_count
+            type: data.parseJson
+            source: >-
+              {% assign r = steps.count_data_view.output %}{% assign ok = false %}{% if r.count != nil and r['_shards'].failed == 0 %}{% assign ok = true %}{% endif %}{"map":{ {% for kv in variables.dv_counts %}{{ kv[0] | json }}:{{ kv[1] | json }},{% endfor %}{{ foreach.item.id | json }}:{% if ok %}{"count":{{ r.count }},"status":"ok"}{% else %}{"count":null,"status":"error"}{% endif %} },"err":{% if ok %}0{% else %}1{% endif %},"reason":{% if ok %}""{% elsif r.count != nil %}{{ r['_shards'].failed | append: ' of ' | append: r['_shards'].total | append: ' shards failed: ' | append: r['_shards'].failures[0].reason.reason | json }}{% else %}{{ steps.count_data_view.error.message | default: 'no response' | json }}{% endif %}}
+
+          - name: log_dv_count_error
+            type: console
+            if: "steps.record_dv_count.output.err : 1"
+            with:
+              message: "COUNT_ERROR data_view='{{ foreach.item.id }}' title='{{ foreach.item.title }}' space='{{ variables.space_id }}' reason: {{ steps.record_dv_count.output.reason }}"
+
+          - name: store_dv_count
+            type: data.set
+            with:
+              dv_counts: "${{ steps.record_dv_count.output.map }}"
+              total_count_requests: "${{ variables.total_count_requests | plus: 1 }}"
+              total_count_errors: "${{ variables.total_count_errors | plus: steps.record_dv_count.output.err }}"
+
+      # -- Resolved data sources per rule ---------------------------------------
+      # Each rule's patterns are sent to _resolve/index as one ordered list, so
+      # "-" exclusions apply the same way they do when the rule searches. The
+      # result (data stream, index and alias names) lands on every document of
+      # the rule as resolved.data_sources. Remote patterns (cluster:pattern) are
+      # left out, and so are exclusions before the first inclusion. Lists are
+      # resolved once per run. The key keeps the pattern text as written.
+      - name: build_rule_lists
+        type: data.parseJson
+        source: >-
+          [{% for r in steps.classify_rules.output %}{% if forloop.index0 > 0 %},{% endif %}{% assign key = '' %}{% assign path = '' %}{% assign ksep = '' %}{% assign skipped = 0 %}{% for d in steps.combine_page_docs.output %}{% if d.ri == r.ri and d.source.kind != 'none' %}{% assign p = d.source.pattern | default: '' | strip %}{% if p != '' %}{% if p contains ':' %}{% assign skipped = skipped | plus: 1 %}{% else %}{% assign c = p | slice: 0, 1 %}{% if c != '-' or ksep != '' %}{% assign key = key | append: ksep | append: p %}{% assign ep = p | url_encode %}{% assign path = path | append: ksep | append: ep %}{% assign ksep = ',' %}{% endif %}{% endif %}{% endif %}{% endif %}{% endfor %}{"ri":{{ r.ri }},"kind":{{ r.src_kind | json }},"key":{{ key | json }},"path":{{ path | json }},"remote":{{ skipped }}}{% endfor %}]
+
+      - name: build_resolve_worklist
+        type: data.parseJson
+        source: >-
+          [{% assign seen = '' | split: ',' %}{% assign sep = '' %}{% for l in steps.build_rule_lists.output %}{% if l.key != '' and variables.resolved_lists[l.key] == nil %}{% unless seen contains l.key %}{% assign seen = seen | push: l.key %}{{ sep }}{"key":{{ l.key | json }},"path":{{ l.path | json }}}{% assign sep = ',' %}{% endunless %}{% endif %}{% endfor %}]
+
+      - name: resolve_lists
+        type: foreach
+        foreach: "${{ steps.build_resolve_worklist.output }}"
+        steps:
+          # Default expand_wildcards (open), as a rule search uses.
+          - name: resolve_list
+            type: elasticsearch.request
+            timeout: "30s"
+            on-failure:
+              continue: true
+            with:
+              method: "GET"
+              path: "/_resolve/index/{{ foreach.item.path }}?ignore_unavailable=true&allow_no_indices=true"
+
+          # Data stream names, standalone index names (backing indices are left
+          # out), and alias names.
+          - name: record_resolved_list
+            type: data.parseJson
+            source: >-
+              {% assign r = steps.resolve_list.output %}{% assign ok = false %}{% if r.indices != nil %}{% assign ok = true %}{% endif %}{"map":{ {% for kv in variables.resolved_lists %}{{ kv[0] | json }}:{{ kv[1] | json }},{% endfor %}{{ foreach.item.key | json }}:{% if ok %}{"status":"ok","names":[{% assign s = '' %}{% for x in r.data_streams %}{{ s }}{{ x.name | json }}{% assign s = ',' %}{% endfor %}{% for x in r.indices %}{% if x.data_stream == nil %}{{ s }}{{ x.name | json }}{% assign s = ',' %}{% endif %}{% endfor %}{% for x in r.aliases %}{{ s }}{{ x.name | json }}{% assign s = ',' %}{% endfor %}]}{% else %}{"status":"error","names":[]}{% endif %} },"err":{% if ok %}0{% else %}1{% endif %},"reason":{{ steps.resolve_list.error.message | default: 'no response' | json }}}
+
+          - name: log_resolve_error
+            type: console
+            if: "steps.record_resolved_list.output.err : 1"
+            with:
+              message: "RESOLVE_ERROR patterns='{{ foreach.item.key }}' space='{{ variables.space_id }}' reason: {{ steps.record_resolved_list.output.reason }}"
+
+          - name: store_resolved_list
+            type: data.set
+            with:
+              resolved_lists: "${{ steps.record_resolved_list.output.map }}"
+              total_resolve_requests: "${{ variables.total_resolve_requests | plus: 1 }}"
+              total_resolve_errors: "${{ variables.total_resolve_errors | plus: steps.record_resolved_list.output.err }}"
+
+      # One resolved object per rule, in classify_rules order. status is ok,
+      # error, remote_only (every pattern is cluster:pattern) or not_applicable.
+      - name: build_page_resolved
+        type: data.parseJson
+        source: >-
+          [{% for l in steps.build_rule_lists.output %}{% if forloop.index0 > 0 %},{% endif %}{% if l.kind == 'none' or l.key == '' and l.remote == 0 %}{"status":"not_applicable"}{% elsif l.key == '' %}{"status":"remote_only","remote_pattern_count":{{ l.remote }}}{% else %}{% assign e = variables.resolved_lists[l.key] %}{"status":{% if e != nil %}{{ e.status | json }}{% else %}"error"{% endif %},"patterns":{{ l.key | json }},"data_sources":{% if e != nil %}{{ e.names | json }}{% else %}[]{% endif %},"data_source_count":{% if e != nil %}{{ e.names | size }}{% else %}0{% endif %},"remote_pattern_count":{{ l.remote }}}{% endif %}{% endfor %}]
+
+      # Counts are emitted as JSON text and parsed in build_page_sources so they
+      # stay native integers or null.
+      - name: attach_counts
+        type: data.map
+        items: "${{ steps.normalize_page_docs.output }}"
+        with:
+          fields:
+            ri: "${{ item.ri }}"
+            source: "${{ item.source }}"
+            count_status: >-
+              {% if item.source.kind == 'none' %}not_applicable{% else %}{% assign e = variables.pattern_counts[item.norm] %}{% if e != nil and e.status == 'ok' %}ok{% else %}error{% endif %}{% endif %}
+            doc_count_json: >-
+              {% if item.source.kind == 'none' %}null{% else %}{% assign e = variables.pattern_counts[item.norm] %}{% if e != nil and e.count != nil %}{{ e.count }}{% else %}null{% endif %}{% endif %}
+            count_window_json: >-
+              {% if item.source.kind == 'none' %}null{% else %}{{ variables.count_window | json }}{% endif %}
+            dv_doc_count_json: >-
+              {% if item.source.kind == 'data_view' %}{% assign e = variables.dv_counts[item.source.data_view_id] %}{% if e != nil and e.count != nil %}{{ e.count }}{% else %}null{% endif %}{% else %}null{% endif %}
+
+      # One source object per document, in attach_counts order. Built as JSON
+      # text so absent fields become null and counts stay integers.
+      - name: build_page_sources
+        type: data.parseJson
+        source: >-
+          [{% for d in steps.attach_counts.output %}{% if forloop.index0 > 0 %},{% endif %}{"kind":{{ d.source.kind | json }},"pattern":{% if d.source.pattern %}{{ d.source.pattern | json }}{% else %}null{% endif %},"data_view_id":{% if d.source.data_view_id %}{{ d.source.data_view_id | json }}{% else %}null{% endif %},"data_view_title":{% if d.source.data_view_title %}{{ d.source.data_view_title | json }}{% else %}null{% endif %},"doc_count":{{ d.doc_count_json }},"count_window":{{ d.count_window_json }},"count_status":{{ d.count_status | json }},"data_view_doc_count":{{ d.dv_doc_count_json }}}{% endfor %}]
+
+      # The rule object is attached only here. data.concat re-renders its inputs
+      # as Liquid, and ES|QL rule text can contain "{%" (dissect, grok), which
+      # fails with "tag not closed".
+      - name: build_page_docs
+        type: data.map
+        items: "${{ steps.attach_counts.output }}"
+        with:
+          fields:
+            "@timestamp": "{{ execution.startedAt | date: '%Y-%m-%dT%H:%M:%S.%LZ' }}"
+            run:
+              id: "{{ execution.id }}"
+              started_at: "{{ execution.startedAt | date: '%Y-%m-%dT%H:%M:%S.%LZ' }}"
+              triggered_by: "{{ execution.triggeredBy }}"
+              space_id: "{{ variables.space_id }}"
+            rule: "${{ steps.classify_rules.output | slice: item.ri | map: 'rule' | first }}"
+            source: "${{ steps.build_page_sources.output | slice: index | first }}"
+            resolved: "${{ steps.build_page_resolved.output | slice: item.ri | first }}"
+
+      - name: page_stats
+        type: data.set
+        with:
+          page_rule_len: "${{ steps.fetch_rules_page.output.data | size }}"
+          page_docs_len: "${{ steps.build_page_docs.output | size }}"
+          page_classified: "${{ steps.filter_index_pattern_rules.output.size | plus: steps.filter_data_view_rules.output.size | plus: steps.filter_esql_rules.output.size | plus: steps.filter_none_rules.output.size }}"
+          page_ip_docs: "${{ steps.count_kind_index_pattern.output | size }}"
+          page_dv_docs: "${{ steps.count_kind_data_view.output | size }}"
+          page_esql_docs: "${{ steps.count_kind_esql.output | size }}"
+          page_none_docs: "${{ steps.count_kind_none.output | size }}"
+          fetched_ceiling: "${{ variables.page | times: consts.per_page }}"
+
+      # Every rule must land in exactly one kind. Stop before writing if not.
+      - name: guard_all_classified
+        type: if
+        condition: "${{ steps.page_stats.output.page_classified != steps.page_stats.output.page_rule_len }}"
+        steps:
+          - name: fail_unclassified_rules
+            type: workflow.fail
+            with:
+              message: "Page {{ variables.page }} in space '{{ variables.space_id }}' has {{ steps.page_stats.output.page_rule_len }} rules but {{ steps.page_stats.output.page_classified }} were classified. Nothing from this page was written. Check the classify_rules output."
+
+      - name: log_page
+        type: console
+        with:
+          message: >-
+            page={{ variables.page }} space={{ variables.space_id }}
+            mode={% if variables.dry_run == true %}dry_run_bulk_skipped{% else %}live{% endif %}
+            rules={{ steps.page_stats.output.page_rule_len }}
+            docs={{ steps.page_stats.output.page_docs_len }}
+            index_pattern={{ steps.page_stats.output.page_ip_docs }}
+            data_view={{ steps.page_stats.output.page_dv_docs }}
+            esql={{ steps.page_stats.output.page_esql_docs }}
+            none={{ steps.page_stats.output.page_none_docs }}
+
+      # No retry: create on a data stream is not idempotent, so a retry could
+      # duplicate documents. Any bulk failure stops the run.
+      - name: branch_write_page
+        type: if
+        condition: "${{ variables.dry_run != true and steps.page_stats.output.page_docs_len > 0 }}"
+        steps:
+          # Liquid loop instead of data.concat, which cannot take rule text.
+          - name: build_bulk_ops
+            type: data.parseJson
+            source: >-
+              [{% for d in steps.build_page_docs.output %}{% unless forloop.first %},{% endunless %}{"create":{}},{{ d | json }}{% endfor %}]
+
+          - name: write_bulk
+            type: elasticsearch.bulk
+            timeout: "60s"
+            on-failure:
+              continue: true
+            with:
+              index: "{{ consts.target_index }}"
+              pipeline: "{{ consts.target_pipeline }}"
+              require_data_stream: true
+              operations: "${{ steps.build_bulk_ops.output }}"
+
+          - name: guard_bulk_request
+            type: if
+            condition: "${{ steps.write_bulk.output.items == nil }}"
+            steps:
+              - name: fail_bulk_request
+                type: workflow.fail
+                with:
+                  message: "Bulk request to '{{ consts.target_index }}' failed on page {{ variables.page }} in space '{{ variables.space_id }}'. Run {{ execution.id }} is incomplete: {{ variables.total_docs }} documents from earlier pages were written. Error: {{ steps.write_bulk.error.message | default: 'response has no items' }}"
+
+          - name: guard_bulk_items
+            type: if
+            condition: "${{ steps.write_bulk.output.errors == true }}"
+            steps:
+              - name: find_failed_items
+                type: data.filter
+                items: "${{ steps.write_bulk.output.items }}"
+                with:
+                  condition: "item.create.error.type : *"
+
+              - name: fail_bulk_items
+                type: workflow.fail
+                with:
+                  message: "Bulk write to '{{ consts.target_index }}' rejected {{ steps.find_failed_items.output | size }} of {{ steps.page_stats.output.page_docs_len }} documents on page {{ variables.page }} in space '{{ variables.space_id }}'. Run {{ execution.id }} is incomplete. First error: HTTP {{ steps.find_failed_items.output[0].create.status }} {{ steps.find_failed_items.output[0].create.error.type }}: {{ steps.find_failed_items.output[0].create.error.reason }}"
+
+      - name: commit_counters
+        type: data.set
+        with:
+          pages_processed: "${{ variables.pages_processed | plus: 1 }}"
+          total_rules: "${{ variables.total_rules | plus: steps.page_stats.output.page_rule_len }}"
+          total_docs: "${{ variables.total_docs | plus: steps.page_stats.output.page_docs_len }}"
+          total_index_pattern: "${{ variables.total_index_pattern | plus: steps.page_stats.output.page_ip_docs }}"
+          total_data_view: "${{ variables.total_data_view | plus: steps.page_stats.output.page_dv_docs }}"
+          total_esql: "${{ variables.total_esql | plus: steps.page_stats.output.page_esql_docs }}"
+          total_none: "${{ variables.total_none | plus: steps.page_stats.output.page_none_docs }}"
+          has_more: "${{ steps.page_stats.output.fetched_ceiling < steps.fetch_rules_page.output.total and steps.page_stats.output.page_rule_len > 0 }}"
+          page: "${{ variables.page | plus: 1 }}"
+
+  # ---------------------------------------------------------------------------
+  # Summary. Count errors and a changed rule set do not fail the run, but they
+  # are reported on a WARNING line.
+  # ---------------------------------------------------------------------------
+  - name: final_summary
+    type: console
+    with:
+      message: >-
+        SUMMARY space={{ variables.space_id }}
+        mode={% if variables.dry_run == true %}dry_run{% else %}live{% endif %}
+        trigger={{ execution.triggeredBy }}
+        pages={{ variables.pages_processed }}
+        count_window={{ variables.count_window }}
+        count_requests={{ variables.total_count_requests }}
+        count_errors={{ variables.total_count_errors }}
+        resolve_requests={{ variables.total_resolve_requests }}
+        resolve_errors={{ variables.total_resolve_errors }}
+        expected_rules={{ variables.expected_rules }}
+        total_rules={{ variables.total_rules }}
+        total_docs={{ variables.total_docs }}
+        total_index_pattern={{ variables.total_index_pattern }}
+        total_data_view={{ variables.total_data_view }}
+        total_esql={{ variables.total_esql }}
+        total_none={{ variables.total_none }}
+
+  - name: log_no_rules
+    type: console
+    if: "variables.total_rules : 0"
+    with:
+      message: "INFO space '{{ variables.space_id }}' has no enabled detection rules. Nothing was written."
+
+  - name: log_count_errors
+    type: console
+    if: "variables.total_count_errors > 0"
+    with:
+      message: "WARNING {{ variables.total_count_errors }} of {{ variables.total_count_requests }} _count requests failed in space '{{ variables.space_id }}'. Affected documents have count_status error and no has_data. See the COUNT_ERROR lines for each pattern."
+
+  - name: log_resolve_errors
+    type: console
+    if: "variables.total_resolve_errors > 0"
+    with:
+      message: "WARNING {{ variables.total_resolve_errors }} of {{ variables.total_resolve_requests }} _resolve/index requests failed in space '{{ variables.space_id }}'. Affected documents have resolved.status error. See the RESOLVE_ERROR lines."
+
+  - name: log_rule_set_changed
+    type: console
+    if: "not variables.total_rules : {{ variables.expected_rules }}"
+    with:
+      message: "WARNING space '{{ variables.space_id }}' reported {{ variables.expected_rules }} enabled rules on page 1 but {{ variables.total_rules }} were fetched. Rules changed during the run, so it may be incomplete. Run it again."

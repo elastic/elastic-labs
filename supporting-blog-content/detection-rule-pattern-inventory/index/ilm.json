@@ -1,0 +1,24 @@
+{
+  "policy": {
+    "_meta": {
+      "description": "ILM policy for security-rule-inventory-*: hot rollover at 30d or 10gb, delete at 90d after rollover."
+    },
+    "phases": {
+      "hot": {
+        "min_age": "0ms",
+        "actions": {
+          "rollover": {
+            "max_age": "30d",
+            "max_primary_shard_size": "10gb"
+          }
+        }
+      },
+      "delete": {
+        "min_age": "90d",
+        "actions": {
+          "delete": {}
+        }
+      }
+    }
+  }
+}
