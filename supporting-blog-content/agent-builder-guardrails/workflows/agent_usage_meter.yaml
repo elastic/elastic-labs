@@ -6,7 +6,10 @@ description: >-
   owner, and upserts one row per conversation per day into agentbuilder-tokens.
   Run it as an admin identity: end users must not need trace access. Needs
   agentBuilder:tracing:includeRealIds, or the conversation IDs in traces are
-  hashed and the owner lookup finds nothing. Before tracing writes its first
+  hashed and the owner lookup finds nothing. The owner comes from the user.name
+  trace attribute when agentBuilder:tracing:includeUserData puts it there, and
+  otherwise from .chat-conversations, which Serverless doesn't let the meter
+  read. Before tracing writes its first
   span the trace data stream doesn't exist; the run then records that with
   report_no_traces and ends. Any other failed trace search fails the run. If a
   conversation's owner lookup fails for a reason other than a missing
@@ -38,20 +41,29 @@ steps:
               - range:
                   "@timestamp":
                     gte: "now/d"
-              - wildcard:
-                  name: "chat *"
+              - exists:
+                  field: attributes.gen_ai.conversation.id
         aggs:
           convs:
             terms:
               field: attributes.gen_ai.conversation.id
               size: 500
             aggs:
-              tin:
-                sum:
-                  field: attributes.gen_ai.usage.input_tokens
-              tout:
-                sum:
-                  field: attributes.gen_ai.usage.output_tokens
+              model_calls:
+                filter:
+                  wildcard:
+                    name: "chat *"
+                aggs:
+                  tin:
+                    sum:
+                      field: attributes.gen_ai.usage.input_tokens
+                  tout:
+                    sum:
+                      field: attributes.gen_ai.usage.output_tokens
+              users:
+                terms:
+                  field: attributes.user.name
+                  size: 1
 
   # With ignore_unavailable, a missing data stream returns zero shards instead
   # of an error.
@@ -74,8 +86,18 @@ steps:
     if: "variables.no_traces : no"
     foreach: "${{ steps.tokens_by_conversation.output.aggregations.convs.buckets }}"
     steps:
+      # Prefer the user name on the conversation's spans (includeUserData).
+      # Without it, look the owner up in .chat-conversations.
+      - name: trace_owner
+        type: data.set
+        with:
+          owner_from_trace: >-
+            {%- assign u = foreach.item.users.buckets | first -%}{{ u.key }}
+          need_lookup: >-
+            {%- assign u = foreach.item.users.buckets | first -%}{%- if u.key -%}no{%- else -%}yes{%- endif -%}
       - name: owner
         type: elasticsearch.request
+        if: "variables.need_lookup : yes"
         on-failure:
           continue: true
         with:
@@ -88,7 +110,8 @@ steps:
         type: data.set
         with:
           write_row: >-
-            {%- if steps.owner.error -%}
+            {%- if variables.need_lookup == "no" -%}yes
+            {%- elsif steps.owner.error -%}
             {%- assign m = steps.owner.error.message | downcase -%}
             {%- if m contains 'not_found' or m contains 'not found' or m contains '404' -%}yes{%- else -%}no{%- endif -%}
             {%- else -%}yes{%- endif -%}
@@ -113,12 +136,12 @@ steps:
           body:
             "@timestamp": "{{ now | date: '%Y-%m-%dT%H:%M:%SZ', 'UTC' }}"
             user:
-              name: "{{ steps.owner.output.user_name }}"
+              name: "{%- if variables.need_lookup == 'no' -%}{{ variables.owner_from_trace }}{%- else -%}{{ steps.owner.output.user_name }}{%- endif -%}"
             conversation:
               id: "{{ foreach.item.key }}"
             kind: "tokens"
-            tokens_in: "{{ foreach.item.tin.value | default: 0 }}"
-            tokens_out: "{{ foreach.item.tout.value | default: 0 }}"
+            tokens_in: "{{ foreach.item.model_calls.tin.value | default: 0 }}"
+            tokens_out: "{{ foreach.item.model_calls.tout.value | default: 0 }}"
       - name: write_check
         type: data.set
         with:
