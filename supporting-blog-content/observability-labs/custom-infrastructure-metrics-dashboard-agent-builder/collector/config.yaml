@@ -1,0 +1,35 @@
+extensions:
+  bearertokenauth:
+    token: ${env:COLLECTOR_TOKEN}
+
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: 0.0.0.0:4318
+        auth:
+          authenticator: bearertokenauth
+
+processors:
+  # Route every Starlink metric to its own data stream: metrics-starlink.otel-default
+  resource/starlink:
+    attributes:
+      - key: data_stream.dataset
+        value: starlink
+        action: upsert
+
+exporters:
+  elasticsearch:
+    endpoint: ${env:ES_URL}
+    api_key: ${env:ES_API_KEY}
+    # No batch processor: the exporter batches on its own (sending_queue::batch).
+    # OTel-native mapping is the default. Do not add mapping::mode: the docs say the collector
+    # refuses to start with it from 9.5.8 / 9.6.1, and the 9.5.7 image already rejects it.
+
+service:
+  extensions: [bearertokenauth]
+  pipelines:
+    metrics:
+      receivers: [otlp]
+      processors: [resource/starlink]
+      exporters: [elasticsearch]
