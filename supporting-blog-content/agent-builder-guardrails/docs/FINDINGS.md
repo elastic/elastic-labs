@@ -214,3 +214,31 @@ Kibana ran with `TZ=Australia/Sydney` (UTC+11); Elasticsearch stayed in UTC.
 - The guard and meter now pass `'UTC'` to every `date` filter. With the fix, the
   guard's usage row landed in the UTC day on all three versions, and the meter's
   token row ID used the UTC day on 9.5.6 and 9.6.0-SNAPSHOT (9.4.8 writes no traces).
+
+## Elastic Cloud Serverless (Elasticsearch project, 2026-12-12)
+
+An Elasticsearch project on Elastic Cloud Serverless, admin API key, Elastic-managed models.
+
+- `deploy.py --sample-data --enable-tracing --attach` ran unchanged with `KIBANA_API_KEY`.
+  `/_license` reports `enterprise`.
+- Both guards attached space-wide: a clean message was answered; an AWS key, a private key,
+  an SSN pattern and an injection phrase were each blocked with their abort messages
+  (HTTP 500 with the message in the body). The usage guard wrote the usage row with the
+  caller's name.
+- `examples/prompt_guardrail_minimal.yaml` assigned to one agent through the agent API
+  (`configuration.workflow_ids`) answered a clean message and blocked an AWS key.
+- The meter's `.chat-conversations` lookup failed for every conversation with a
+  `security_exception` on restricted indices, even for the admin, so every conversation
+  ended in `report_skipped` and no token rows were written.
+- With `agentBuilder:tracing:includeUserData` on, the root `invoke_agent` span of each round
+  carries `attributes.user.name` (matching `_authenticate`) and the conversation ID; the
+  `chat` spans don't. The meter now groups all spans by conversation and takes the owner
+  from that attribute, falling back to `.chat-conversations` when it is missing.
+- With the new meter, token rows were written under the right user, and a user row with
+  `daily_tokens: 1000` blocked the next message with "Daily token limit reached".
+
+Retest of the new meter on Docker labs: on 9.5.6 no span had `user.name`, even with
+`includeUserData`, and the fallback lookup wrote the rows under the right user. On
+9.6.0-SNAPSHOT the fallback worked too, and with `includeUserData` on the meter took the
+owner from the trace and skipped the lookup. One converse call on the snapshot timed out
+("no heartbeat for 60000ms") and passed on rerun.

@@ -16,14 +16,19 @@ Workflows, plus a token meter:
 - `agent_usage_meter` (scheduled) records token use per user from traces into
   `agentbuilder-tokens`. It needs `agentBuilder:tracing:includeRealIds`
   (`deploy.py --enable-tracing` sets it), or conversation IDs in traces are hashed
-  and no tokens are attributed.
+  and no tokens are attributed. It takes each conversation's owner from the
+  `user.name` trace attribute when `agentBuilder:tracing:includeUserData` is on
+  (`--trace-user-data`), and otherwise from `.chat-conversations`. On Serverless
+  that index is restricted, so the meter needs `--trace-user-data` there.
 
 Requires 9.4 or later (pre-execution workflows are GA from 9.4). Both guards,
 the block list and the message quota work on 9.4; token quotas need 9.5 or
 later, because 9.4 writes no Agent Builder traces for the meter to read.
 Tested on: 9.4, 9.5 and a 9.6 snapshot in Docker (full deploy, verify and
 forced failures, mock model), and pre-release 9.6 on Elastic Cloud (both
-guards, real models, space-scoped). Not tested: Serverless, ECK or ECE, load.
+guards, real models, space-scoped), and an Elasticsearch project on Elastic Cloud
+Serverless (both guards, the minimal guard per agent, token quotas with
+`--trace-user-data`, Elastic-managed models). Not tested: ECK or ECE, load.
 Read `docs/FINDINGS.md` before using any other version.
 
 ## What it is, and what it is not
