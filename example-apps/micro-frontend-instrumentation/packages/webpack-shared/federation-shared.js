@@ -4,17 +4,27 @@ const sharedDependencies = {
   react: {
     singleton: true,
     requiredVersion: "^18.3.1",
-    eager: false,
+    eager: true,
   },
   "react-dom": {
     singleton: true,
     requiredVersion: "^18.3.1",
-    eager: false,
+    eager: true,
   },
   "react-router-dom": {
     singleton: true,
     requiredVersion: "^6.28.0",
-    eager: false,
+    eager: true,
+  },
+  "@opentelemetry/api": {
+    singleton: true,
+    requiredVersion: "^1.9.0",
+    eager: true,
+  },
+  "@mfe/telemetry": {
+    singleton: true,
+    requiredVersion: "0.0.1",
+    eager: true,
   },
 };
 
