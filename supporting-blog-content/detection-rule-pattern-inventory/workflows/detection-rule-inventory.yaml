@@ -19,11 +19,11 @@
 #       (data stream check)
 #     cluster: read_pipeline (pipeline check)
 #     every index pattern the rules reference: read. It covers both _count and
-#       _resolve/index. Both use ignore_unavailable=true, so without read
-#       resolved.data_sources is empty with no error. On 9.4.8 and 9.5.6 _count
-#       fails (count_status: error); on 9.6.0 it returns 0 (count_status: ok),
-#       which looks like a zero-data rule. Check with
-#       POST _security/user/_has_privileges as the run user.
+#       _resolve/index. The run checks it per pattern with
+#       POST _security/user/_has_privileges (no privilege needed). A pattern
+#       without read is not counted and gets count_status: unauthorized, its rules get
+#       resolved.status: unauthorized, and the summary logs a WARNING. Without
+#       this check, 9.6.0 would report such a pattern as 0 documents.
 #   The Failure Log workflow runs as this same user when a run fails.
 #
 # Live runs check the data stream, its template and the pipeline before reading
@@ -233,6 +233,11 @@ steps:
       dv_counts: "${{ '{}' | json_parse }}"
       total_count_requests: 0
       total_count_errors: 0
+      # Cross-page cache: normalised pattern -> true/false, whether the run user
+      # has read on the whole pattern (_security/user/_has_privileges).
+      pattern_read: "${{ '{}' | json_parse }}"
+      total_privilege_errors: 0
+      total_unreadable_patterns: 0
       # Cross-page cache: comma-joined rule pattern list -> {status, names}.
       resolved_lists: "${{ '{}' | json_parse }}"
       total_resolve_requests: 0
@@ -627,9 +632,69 @@ steps:
         source: >-
           [{% assign seen = '' | split: ',' %}{% assign sep = '' %}{% for d in steps.normalize_page_docs.output %}{% assign p = d.norm %}{% if p != '' and variables.pattern_counts[p] == nil %}{% unless seen contains p %}{% assign seen = seen | push: p %}{{ sep }}{{ p | json }}{% assign sep = ',' %}{% endunless %}{% endif %}{% endfor %}]
 
+      # -- Read privilege per pattern -----------------------------------------
+      # _count and _resolve/index use ignore_unavailable=true, so a pattern the
+      # run user cannot read does not fail on every version: 9.6.0 returns a
+      # count of 0 with no error, which would look like a pattern with no data.
+      # One _has_privileges request per page checks the new patterns first; it
+      # needs no privilege. Remote cluster:pattern entries are left out. If the
+      # request fails, patterns stay unchecked and the counts are used as is.
+      - name: build_privilege_request
+        type: data.parseJson
+        source: >-
+          {% assign n = 0 %}{"names":[{% assign sep = '' %}{% for p in steps.build_pattern_worklist.output %}{% unless p contains ':' %}{{ sep }}{{ p | json }}{% assign sep = ',' %}{% assign n = n | plus: 1 %}{% endunless %}{% endfor %}],"n":{{ n }}}
+
+      - name: branch_check_privileges
+        type: if
+        condition: "${{ steps.build_privilege_request.output.n > 0 }}"
+        steps:
+          - name: check_read_privileges
+            type: elasticsearch.request
+            timeout: "30s"
+            on-failure:
+              continue: true
+            with:
+              method: "POST"
+              path: "/_security/user/_has_privileges"
+              body:
+                index:
+                  - names: "${{ steps.build_privilege_request.output.names }}"
+                    privileges: ["read"]
+
+          - name: record_read_privileges
+            type: data.parseJson
+            source: >-
+              {% assign r = steps.check_read_privileges.output %}{% assign ok = false %}{% if r.index != nil %}{% assign ok = true %}{% endif %}{% assign denied = 0 %}{"map":{ {% assign sep = '' %}{% for kv in variables.pattern_read %}{{ sep }}{{ kv[0] | json }}:{{ kv[1] | json }}{% assign sep = ',' %}{% endfor %}{% if ok %}{% for p in steps.build_privilege_request.output.names %}{% assign e = r.index[p] %}{% if e != nil %}{{ sep }}{{ p | json }}:{% if e.read == true %}true{% else %}false{% assign denied = denied | plus: 1 %}{% endif %}{% assign sep = ',' %}{% endif %}{% endfor %}{% endif %} },"denied":{{ denied }},"err":{% if ok %}0{% else %}1{% endif %},"reason":{{ steps.check_read_privileges.error.message | default: 'no response' | json }}}
+
+          - name: log_privilege_error
+            type: console
+            if: "steps.record_read_privileges.output.err : 1"
+            with:
+              message: "PRIVILEGE_CHECK_ERROR space='{{ variables.space_id }}' page={{ variables.page }}: read privileges not checked, counts used as returned. reason: {{ steps.record_read_privileges.output.reason }}"
+
+          - name: store_read_privileges
+            type: data.set
+            with:
+              pattern_read: "${{ steps.record_read_privileges.output.map }}"
+              total_privilege_errors: "${{ variables.total_privilege_errors | plus: steps.record_read_privileges.output.err }}"
+              total_unreadable_patterns: "${{ variables.total_unreadable_patterns | plus: steps.record_read_privileges.output.denied }}"
+
+      # Patterns without read are stored as unauthorized with no count and are
+      # not sent to _count, which would return 0 on 9.6.0 and a security error
+      # on 9.4 and 9.5.
+      - name: build_count_worklist
+        type: data.parseJson
+        source: >-
+          {"todo":[{% assign sep = '' %}{% for p in steps.build_pattern_worklist.output %}{% assign rd = variables.pattern_read[p] %}{% unless rd == false %}{{ sep }}{{ p | json }}{% assign sep = ',' %}{% endunless %}{% endfor %}],"map":{ {% assign sep = '' %}{% for kv in variables.pattern_counts %}{{ sep }}{{ kv[0] | json }}:{{ kv[1] | json }}{% assign sep = ',' %}{% endfor %}{% for p in steps.build_pattern_worklist.output %}{% assign rd = variables.pattern_read[p] %}{% if rd == false %}{{ sep }}{{ p | json }}:{"count":null,"status":"unauthorized"}{% assign sep = ',' %}{% endif %}{% endfor %} }}
+
+      - name: store_unauthorized_counts
+        type: data.set
+        with:
+          pattern_counts: "${{ steps.build_count_worklist.output.map }}"
+
       - name: count_patterns
         type: foreach
-        foreach: "${{ steps.build_pattern_worklist.output }}"
+        foreach: "${{ steps.build_count_worklist.output.todo }}"
         steps:
           # elasticsearch.request ignores with.params on Kibana 9.5.6, so the
           # query string is in the path. url_encode must not see a comma list:
@@ -665,11 +730,13 @@ steps:
               total_count_errors: "${{ variables.total_count_errors | plus: steps.record_pattern_count.output.err }}"
 
       # Distinct, uncached data views with a non-empty title. Each part of the
-      # title is url_encoded on its own and the commas stay literal.
+      # title is url_encoded on its own and the commas stay literal. A data view
+      # with a title part the run user cannot read is not counted, so its
+      # data_view_doc_count stays null.
       - name: build_dv_worklist
         type: data.parseJson
         source: >-
-          [{% assign seen = '' | split: ',' %}{% assign sep = '' %}{% for d in steps.normalize_page_docs.output %}{% if d.source.kind == 'data_view' %}{% assign id = d.source.data_view_id %}{% assign t = d.source.data_view_title | default: '' | strip | downcase %}{% if t != '' and id != nil and variables.dv_counts[id] == nil %}{% unless seen contains id %}{% assign seen = seen | push: id %}{% assign parts = t | split: ',' %}{% capture path %}{% assign psep = '' %}{% for part in parts %}{% assign sp = part | strip %}{% if sp != '' %}{{ psep }}{{ sp | url_encode }}{% assign psep = ',' %}{% endif %}{% endfor %}{% endcapture %}{{ sep }}{"id":{{ id | json }},"title":{{ t | json }},"path":{{ path | json }}}{% assign sep = ',' %}{% endunless %}{% endif %}{% endif %}{% endfor %}]
+          [{% assign seen = '' | split: ',' %}{% assign sep = '' %}{% for d in steps.normalize_page_docs.output %}{% if d.source.kind == 'data_view' %}{% assign id = d.source.data_view_id %}{% assign t = d.source.data_view_title | default: '' | strip | downcase %}{% if t != '' and id != nil and variables.dv_counts[id] == nil %}{% unless seen contains id %}{% assign seen = seen | push: id %}{% assign parts = t | split: ',' %}{% assign noread = false %}{% capture path %}{% assign psep = '' %}{% for part in parts %}{% assign sp = part | strip %}{% if sp != '' %}{% assign rd = variables.pattern_read[sp] %}{% if rd == false %}{% assign noread = true %}{% endif %}{{ psep }}{{ sp | url_encode }}{% assign psep = ',' %}{% endif %}{% endfor %}{% endcapture %}{% unless noread %}{{ sep }}{"id":{{ id | json }},"title":{{ t | json }},"path":{{ path | json }}}{% assign sep = ',' %}{% endunless %}{% endunless %}{% endif %}{% endif %}{% endfor %}]
 
       - name: count_data_views
         type: foreach
@@ -713,7 +780,7 @@ steps:
       - name: build_rule_lists
         type: data.parseJson
         source: >-
-          [{% for r in steps.classify_rules.output %}{% if forloop.index0 > 0 %},{% endif %}{% assign key = '' %}{% assign path = '' %}{% assign ksep = '' %}{% assign skipped = 0 %}{% for d in steps.combine_page_docs.output %}{% if d.ri == r.ri and d.source.kind != 'none' %}{% assign p = d.source.pattern | default: '' | strip %}{% if p != '' %}{% if p contains ':' %}{% assign skipped = skipped | plus: 1 %}{% else %}{% assign c = p | slice: 0, 1 %}{% if c != '-' or ksep != '' %}{% assign key = key | append: ksep | append: p %}{% assign ep = p | url_encode %}{% assign path = path | append: ksep | append: ep %}{% assign ksep = ',' %}{% endif %}{% endif %}{% endif %}{% endif %}{% endfor %}{"ri":{{ r.ri }},"kind":{{ r.src_kind | json }},"key":{{ key | json }},"path":{{ path | json }},"remote":{{ skipped }}}{% endfor %}]
+          [{% for r in steps.classify_rules.output %}{% if forloop.index0 > 0 %},{% endif %}{% assign key = '' %}{% assign path = '' %}{% assign ksep = '' %}{% assign skipped = 0 %}{% assign noread = 0 %}{% for d in steps.combine_page_docs.output %}{% if d.ri == r.ri and d.source.kind != 'none' %}{% assign p = d.source.pattern | default: '' | strip %}{% if p != '' %}{% if p contains ':' %}{% assign skipped = skipped | plus: 1 %}{% else %}{% assign c = p | slice: 0, 1 %}{% if c != '-' or ksep != '' %}{% if c != '-' %}{% assign lp = p | downcase %}{% if variables.pattern_read[lp] == false %}{% assign noread = noread | plus: 1 %}{% endif %}{% endif %}{% assign key = key | append: ksep | append: p %}{% assign ep = p | url_encode %}{% assign path = path | append: ksep | append: ep %}{% assign ksep = ',' %}{% endif %}{% endif %}{% endif %}{% endif %}{% endfor %}{"ri":{{ r.ri }},"kind":{{ r.src_kind | json }},"key":{{ key | json }},"path":{{ path | json }},"remote":{{ skipped }},"noread":{{ noread }}}{% endfor %}]
 
       - name: build_resolve_worklist
         type: data.parseJson
@@ -755,11 +822,13 @@ steps:
               total_resolve_errors: "${{ variables.total_resolve_errors | plus: steps.record_resolved_list.output.err }}"
 
       # One resolved object per rule, in classify_rules order. status is ok,
-      # error, remote_only (every pattern is cluster:pattern) or not_applicable.
+      # error, unauthorized (the run user lacks read on at least one included
+      # pattern, so data_sources may be incomplete or empty), remote_only (every
+      # pattern is cluster:pattern) or not_applicable.
       - name: build_page_resolved
         type: data.parseJson
         source: >-
-          [{% for l in steps.build_rule_lists.output %}{% if forloop.index0 > 0 %},{% endif %}{% if l.kind == 'none' or l.key == '' and l.remote == 0 %}{"status":"not_applicable"}{% elsif l.key == '' %}{"status":"remote_only","remote_pattern_count":{{ l.remote }}}{% else %}{% assign e = variables.resolved_lists[l.key] %}{"status":{% if e != nil %}{{ e.status | json }}{% else %}"error"{% endif %},"patterns":{{ l.key | json }},"data_sources":{% if e != nil %}{{ e.names | json }}{% else %}[]{% endif %},"data_source_count":{% if e != nil %}{{ e.names | size }}{% else %}0{% endif %},"remote_pattern_count":{{ l.remote }}}{% endif %}{% endfor %}]
+          [{% for l in steps.build_rule_lists.output %}{% if forloop.index0 > 0 %},{% endif %}{% if l.kind == 'none' or l.key == '' and l.remote == 0 %}{"status":"not_applicable"}{% elsif l.key == '' %}{"status":"remote_only","remote_pattern_count":{{ l.remote }}}{% else %}{% assign e = variables.resolved_lists[l.key] %}{"status":{% if l.noread > 0 %}"unauthorized"{% elsif e != nil %}{{ e.status | json }}{% else %}"error"{% endif %},"patterns":{{ l.key | json }},"data_sources":{% if e != nil %}{{ e.names | json }}{% else %}[]{% endif %},"data_source_count":{% if e != nil %}{{ e.names | size }}{% else %}0{% endif %},"remote_pattern_count":{{ l.remote }}}{% endif %}{% endfor %}]
 
       # Counts are emitted as JSON text and parsed in build_page_sources so they
       # stay native integers or null.
@@ -771,7 +840,7 @@ steps:
             ri: "${{ item.ri }}"
             source: "${{ item.source }}"
             count_status: >-
-              {% if item.source.kind == 'none' %}not_applicable{% else %}{% assign e = variables.pattern_counts[item.norm] %}{% if e != nil and e.status == 'ok' %}ok{% else %}error{% endif %}{% endif %}
+              {% if item.source.kind == 'none' %}not_applicable{% else %}{% assign e = variables.pattern_counts[item.norm] %}{% if e != nil and e.status == 'ok' %}ok{% elsif e != nil and e.status == 'unauthorized' %}unauthorized{% else %}error{% endif %}{% endif %}
             doc_count_json: >-
               {% if item.source.kind == 'none' %}null{% else %}{% assign e = variables.pattern_counts[item.norm] %}{% if e != nil and e.count != nil %}{{ e.count }}{% else %}null{% endif %}{% endif %}
             count_window_json: >-
@@ -916,6 +985,8 @@ steps:
         count_errors={{ variables.total_count_errors }}
         resolve_requests={{ variables.total_resolve_requests }}
         resolve_errors={{ variables.total_resolve_errors }}
+        unreadable_patterns={{ variables.total_unreadable_patterns }}
+        privilege_check_errors={{ variables.total_privilege_errors }}
         expected_rules={{ variables.expected_rules }}
         total_rules={{ variables.total_rules }}
         total_docs={{ variables.total_docs }}
@@ -935,6 +1006,18 @@ steps:
     if: "variables.total_count_errors > 0"
     with:
       message: "WARNING {{ variables.total_count_errors }} of {{ variables.total_count_requests }} _count requests failed in space '{{ variables.space_id }}'. Affected documents have count_status error and no has_data. See the COUNT_ERROR lines for each pattern."
+
+  - name: log_unreadable_patterns
+    type: console
+    if: "variables.total_unreadable_patterns > 0"
+    with:
+      message: "WARNING the run user lacks read on {{ variables.total_unreadable_patterns }} index patterns in space '{{ variables.space_id }}'. Their documents have count_status unauthorized and no count, and the rules that use them have resolved.status unauthorized. Grant read on those patterns to the run user (for scheduled runs, the user who last saved or enabled this workflow)."
+
+  - name: log_privilege_errors
+    type: console
+    if: "variables.total_privilege_errors > 0"
+    with:
+      message: "WARNING {{ variables.total_privilege_errors }} _has_privileges requests failed in space '{{ variables.space_id }}', so some patterns were counted without a read check. See the PRIVILEGE_CHECK_ERROR lines."
 
   - name: log_resolve_errors
     type: console

@@ -1090,7 +1090,7 @@
                 "type": "bar",
                 "data_source": {
                   "type": "esql",
-                  "query": "FROM security-rule-inventory-default\n| WHERE @timestamp > ?_tstart AND @timestamp <= ?_tend\n| LOOKUP JOIN security-rule-inventory-failures ON run.id\n| WHERE failure.failed_at IS NULL\n| DROP failure.*\n| STATS `Enabled rules` = COUNT_DISTINCT(rule.id), `Rules with data` = COUNT_DISTINCT(rule.id) WHERE source.has_data == true AND source.is_exclusion == false, counted = COUNT(source.count_status) BY `Run` = run.started_at\n| EVAL `Rules with data` = CASE(counted > 0, `Rules with data`, NULL)\n| DROP counted\n| SORT `Run` ASC"
+                  "query": "FROM security-rule-inventory-default\n| WHERE @timestamp > ?_tstart AND @timestamp <= ?_tend\n| LOOKUP JOIN security-rule-inventory-failures ON run.id\n| WHERE failure.failed_at IS NULL\n| DROP failure.*\n| STATS `Enabled rules` = COUNT_DISTINCT(rule.id), `Rules with data` = COUNT_DISTINCT(rule.id) WHERE source.has_data == true AND source.is_exclusion == false, counted = COUNT(source.doc_count) BY `Run` = run.started_at\n| EVAL `Rules with data` = CASE(counted > 0, `Rules with data`, NULL)\n| DROP counted\n| SORT `Run` ASC"
                 },
                 "sampling": 1,
                 "ignore_global_filters": false,
@@ -1205,7 +1205,7 @@
                 "type": "bar",
                 "data_source": {
                   "type": "esql",
-                  "query": "FROM security-rule-inventory-default\n| WHERE @timestamp > ?_tstart AND @timestamp <= ?_tend\n| LOOKUP JOIN security-rule-inventory-failures ON run.id\n| WHERE failure.failed_at IS NULL\n| DROP failure.*\n| STATS `Patterns` = COUNT_DISTINCT(source.pattern), `Patterns with data` = COUNT_DISTINCT(source.pattern) WHERE source.has_data == true AND source.is_exclusion == false, counted = COUNT(source.count_status) BY `Run` = run.started_at\n| EVAL `Patterns with data` = CASE(counted > 0, `Patterns with data`, NULL)\n| DROP counted\n| SORT `Run` ASC"
+                  "query": "FROM security-rule-inventory-default\n| WHERE @timestamp > ?_tstart AND @timestamp <= ?_tend\n| LOOKUP JOIN security-rule-inventory-failures ON run.id\n| WHERE failure.failed_at IS NULL\n| DROP failure.*\n| STATS `Patterns` = COUNT_DISTINCT(source.pattern), `Patterns with data` = COUNT_DISTINCT(source.pattern) WHERE source.has_data == true AND source.is_exclusion == false, counted = COUNT(source.doc_count) BY `Run` = run.started_at\n| EVAL `Patterns with data` = CASE(counted > 0, `Patterns with data`, NULL)\n| DROP counted\n| SORT `Run` ASC"
                 },
                 "sampling": 1,
                 "ignore_global_filters": false,
@@ -1317,7 +1317,7 @@
             "type": "data_table",
             "data_source": {
               "type": "esql",
-              "query": "FROM security-rule-inventory-default\n| WHERE @timestamp > ?_tstart AND @timestamp <= ?_tend\n| LOOKUP JOIN security-rule-inventory-failures ON run.id\n| STATS `Inventory docs` = COUNT(*), `Rules` = COUNT_DISTINCT(rule.id), `Patterns` = COUNT_DISTINCT(source.pattern), `Rules with data` = COUNT_DISTINCT(rule.id) WHERE source.has_data == true AND source.is_exclusion == false, counted = COUNT(source.count_status), failed_at = MAX(failure.failed_at) BY `Run started` = run.started_at, `Space` = run.space_id, `Triggered by` = run.triggered_by, `Run ID` = run.id\n| EVAL `Rules with data` = CASE(counted > 0, `Rules with data`, NULL), `Status` = CASE(failed_at IS NULL, \"Completed\", \"Failed (partial, excluded)\")\n| SORT `Run started` DESC\n| KEEP `Run started`, `Space`, `Triggered by`, `Status`, `Rules`, `Rules with data`, `Patterns`, `Inventory docs`, `Run ID`\n| LIMIT 100"
+              "query": "FROM security-rule-inventory-default\n| WHERE @timestamp > ?_tstart AND @timestamp <= ?_tend\n| LOOKUP JOIN security-rule-inventory-failures ON run.id\n| STATS `Inventory docs` = COUNT(*), `Rules` = COUNT_DISTINCT(rule.id), `Patterns` = COUNT_DISTINCT(source.pattern), `Rules with data` = COUNT_DISTINCT(rule.id) WHERE source.has_data == true AND source.is_exclusion == false, counted = COUNT(source.doc_count), failed_at = MAX(failure.failed_at) BY `Run started` = run.started_at, `Space` = run.space_id, `Triggered by` = run.triggered_by, `Run ID` = run.id\n| EVAL `Rules with data` = CASE(counted > 0, `Rules with data`, NULL), `Status` = CASE(failed_at IS NULL, \"Completed\", \"Failed (partial, excluded)\")\n| SORT `Run started` DESC\n| KEEP `Run started`, `Space`, `Triggered by`, `Status`, `Rules`, `Rules with data`, `Patterns`, `Inventory docs`, `Run ID`\n| LIMIT 100"
             },
             "sampling": 1,
             "ignore_global_filters": false,

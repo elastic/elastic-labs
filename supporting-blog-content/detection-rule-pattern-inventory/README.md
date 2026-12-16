@@ -37,7 +37,9 @@ Each part runs with a different user's privileges, so you can give each one its 
 
 Setup with `force: true` on an existing data stream also changes its mappings and settings, and can roll it over or recreate it. That path also needs `manage` and `manage_ilm` on `security-rule-inventory-*`.
 
-`read` on a rule's patterns covers both `_count` and `_resolve/index`. Both requests use `ignore_unavailable=true`, so a pattern the run user cannot read gives an empty `resolved.data_sources` with no error. What happens to the count depends on the version: on 9.4.8 and 9.5.6, `source.count_status` is `error`; on 9.6.0 the count comes back as 0 with `count_status: ok`, so the rule looks like a zero-data rule. Before you act on zero-data rules, check the run user's access to their patterns:
+`read` on a rule's patterns covers both `_count` and `_resolve/index`. Both requests use `ignore_unavailable=true`, which hides a missing privilege: `_resolve/index` drops the indices the run user cannot read, and on 9.6.0 `_count` returns 0 instead of an error. So before counting, the workflow sends one `_has_privileges` request for all of the run's local patterns. That request needs no privilege of its own. A pattern the run user cannot read gets `source.count_status: unauthorized` and a null `source.doc_count`, a rule with an unreadable inclusion pattern gets `resolved.status: unauthorized`, and the run logs a `WARNING` line with the number of such patterns. Neither status counts as zero data. Add `read` on those patterns to the run user's role and run the inventory again.
+
+To check a user's access by hand, run this as the run user (for scheduled runs, the user who last saved or enabled the workflow):
 
 ```console
 POST _security/user/_has_privileges
@@ -46,7 +48,7 @@ POST _security/user/_has_privileges
 }
 ```
 
-Run it as the run user (for scheduled runs, the user who last saved or enabled the workflow). Any pattern with `"read": false` needs `read` added to that user's role.
+Any pattern with `"read": false` needs `read` added to that user's role. If the privilege check itself fails, the run logs `PRIVILEGE_CHECK_ERROR` and counts as before, without the `unauthorized` status.
 
 A live run with a missing privilege fails before it reads rules, with a message that names the privilege: `view_index_metadata` on `security-rule-inventory-*` (data stream check), `read_pipeline` (pipeline check) or `Rules and Exceptions: Read` (rule read). Without `create_doc` the bulk write fails, and the failure log run fails with it, because it runs as the same user.
 

@@ -513,18 +513,18 @@ Result on our 9.5.6 test cluster: 72 rules. With the 224 rules that have data an
 
 Caveat: `MAX` ignores nulls. A rule whose patterns are `[null, 0]` (one count failed, one returned 0) shows up here with `max_docs == 0`. Run 7c first, or add `AND source.count_status == "ok"` to the filter, if you need a strict "every count succeeded" list. This run had no count errors, so the result is unaffected.
 
-### 7c. Patterns with count errors
+### 7c. Patterns with count errors or no read access
 
-Lists the patterns whose `_count` request failed. Each row is a pattern that the run could not count, so its `has_data` is absent. The workflow sets `on-failure: continue` per pattern, so one failed count does not stop the run.
+Lists the patterns the run could not count, so their `has_data` is absent. `error` means the `_count` request failed; the workflow sets `on-failure: continue` per pattern, so one failed count does not stop the run. `unauthorized` means the privilege check found that the run user lacks `read` on the pattern, so the workflow did not count it.
 
 ```console
 POST _query
 {
-  "query": "FROM security-rule-inventory-default | WHERE run.id == \"<run-id>\" AND source.count_status == \"error\" | KEEP rule.id, rule.name.keyword, source.pattern, source.is_exclusion, source.count_window | SORT source.pattern ASC | LIMIT 100"
+  "query": "FROM security-rule-inventory-default | WHERE run.id == \"<run-id>\" AND source.count_status IN (\"error\", \"unauthorized\") | KEEP rule.id, rule.name.keyword, source.pattern, source.is_exclusion, source.count_status, source.count_window | SORT source.count_status, source.pattern ASC | LIMIT 100"
 }
 ```
 
-Result on our 9.5.6 test cluster: 0 rows (no count errors).
+Result on our 9.5.6 test cluster: 0 rows (no count errors, and the run user could read every pattern).
 
 ## Query 8: Rules by resolved data source name
 
@@ -535,7 +535,7 @@ Fields:
 - `resolved.data_sources`: names that exist at run time and match the rule's list. Empty when nothing matches.
 - `resolved.data_source_count`: number of names.
 - `resolved.patterns`: the comma-joined list that was resolved.
-- `resolved.status`: `ok`, `error` (the resolve request failed), `remote_only` (every pattern is `cluster:pattern`), or `not_applicable` (no pattern, for example an ML rule).
+- `resolved.status`: `ok`, `error` (the resolve request failed), `unauthorized` (the run user lacks `read` on at least one inclusion pattern), `remote_only` (every pattern is `cluster:pattern`), or `not_applicable` (no pattern, for example an ML rule).
 - `resolved.remote_pattern_count`: remote patterns left out of the request. Remote patterns need cross-cluster search and are not resolved.
 
 Use Query 1 (percolator) to ask about a name that does not exist yet, for example before onboarding an integration. Use Query 8 for what exists today.
@@ -573,7 +573,7 @@ POST security-rule-inventory-default/_search
 
 A rule with `resolved.status: ok` and `resolved.data_source_count: 0` has no data stream, index or alias to read after its exclusions apply. This differs from Query 7b, which uses document counts in the `count_window`: a data stream that exists but received nothing in the window counts as zero data in 7b and as a data source here.
 
-`_resolve/index` leaves out indices the run user cannot read and returns no error, so an empty result can also mean missing `read` on those patterns. On 9.4 and 9.5 the same rows have `source.count_status: error`; on 9.6.0 the count is 0 with `count_status: ok`. The README's Privileges section has a `_has_privileges` request that tells the two cases apart.
+`_resolve/index` leaves out indices the run user cannot read and returns no error. The workflow checks `read` on every pattern first and marks a rule with an unreadable inclusion pattern as `resolved.status: unauthorized`, so those rules do not appear here.
 
 ```console
 POST _query
