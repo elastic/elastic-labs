@@ -1,0 +1,8 @@
+{
+  "data_view": {
+    "id": "security-rule-inventory-default",
+    "title": "security-rule-inventory-*",
+    "name": "Security Rule Inventory",
+    "timeFieldName": "@timestamp"
+  }
+}

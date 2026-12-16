@@ -1,0 +1,38 @@
+{
+  "description": "Normalises source.pattern for Detection Rule Pattern Inventory docs and builds the percolator query (source.pattern_query) that matches target.data_source.",
+  "processors": [
+    {
+      "script": {
+        "description": "Ensure source is a map and default is_exclusion to false",
+        "source": "if (ctx.source == null) { ctx.source = new HashMap(); } if (ctx.source.is_exclusion == null) { ctx.source.is_exclusion = false; }"
+      }
+    },
+    {
+      "script": {
+        "description": "kind none: no percolator query; remove empty or null pattern",
+        "if": "ctx.source.kind == 'none'",
+        "source": "ctx.source.remove('pattern_query'); if (!(ctx.source.pattern instanceof String) || ctx.source.pattern.trim().isEmpty()) { ctx.source.remove('pattern'); } ctx.source.is_exclusion = false; ctx.source.remove('doc_count'); ctx.source.remove('has_data'); ctx.source.remove('count_window'); ctx.source.remove('data_view_doc_count'); ctx.source.count_status = 'not_applicable';"
+      }
+    },
+    {
+      "drop": {
+        "description": "Drop docs with no usable pattern: null, non-string, blank, or an exclusion with an empty body",
+        "if": "ctx.source.kind != 'none' && (!(ctx.source.pattern instanceof String) || ctx.source.pattern.trim().isEmpty() || (ctx.source.pattern.trim().startsWith('-') && ctx.source.pattern.trim().substring(1).trim().isEmpty()))"
+      }
+    },
+    {
+      "script": {
+        "description": "Trim and lowercase pattern, set is_exclusion, remote_cluster, and pattern_query",
+        "if": "ctx.source.kind != 'none'",
+        "source": "String p = ((String) ctx.source.pattern).trim().toLowerCase(Locale.ROOT); ctx.source.pattern = p; String effective = p; if (p.startsWith('-')) { ctx.source.is_exclusion = true; effective = p.substring(1).trim(); } else { ctx.source.is_exclusion = false; } int idx = effective.indexOf(':'); if (idx > 0) { ctx.source.remote_cluster = effective.substring(0, idx); } ctx.source.pattern_query = ['wildcard': ['target.data_source': ['value': effective, 'case_insensitive': true]]];"
+      }
+    },
+    {
+      "script": {
+        "description": "Derive has_data from doc_count; never store has_data when the count is missing or failed",
+        "if": "ctx.source.kind != 'none'",
+        "source": "if (ctx.source.doc_count instanceof Number) { ctx.source.has_data = ((Number) ctx.source.doc_count).longValue() > 0; if (ctx.source.count_status == null) { ctx.source.count_status = 'ok'; } } else if (ctx.source.doc_count == null) { ctx.source.remove('has_data'); if (ctx.source.count_status == null) { ctx.source.count_status = 'not_applicable'; } }"
+      }
+    }
+  ]
+}
