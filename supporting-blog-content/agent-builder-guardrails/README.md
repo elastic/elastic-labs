@@ -1,6 +1,6 @@
 # Agent Builder guard rails
 
-Companion code for the two-part Elasticsearch Labs series Teaching Elastic Agent Builder to stop: [part 1, secret checks in a pre-execution workflow](https://www.elastic.co/search-labs/blog/agent-builder-guardrails-secret-checks), and [part 2, token quotas per user and per group](https://www.elastic.co/search-labs/blog/agent-builder-guardrails-token-quotas).
+Category: Enablement
 
 Two pre-execution guard rails for Elastic Agent Builder, built from Elastic
 Workflows, plus a token meter:
@@ -24,7 +24,7 @@ Workflows, plus a token meter:
 Requires 9.4 or later (pre-execution workflows are GA from 9.4). Both guards,
 the block list and the message quota work on 9.4; token quotas need 9.5 or
 later, because 9.4 writes no Agent Builder traces for the meter to read.
-Tested on: 9.4, 9.5 and a 9.6 snapshot in Docker (full deploy, verify and
+Tested on: 9.4, 9.5, 9.6.0 and a 9.6 snapshot in Docker (full deploy, verify and
 forced failures, mock model), and pre-release 9.6 on Elastic Cloud (both
 guards, real models, space-scoped), and an Elasticsearch project on Elastic Cloud
 Serverless (both guards, the minimal guard per agent, token quotas with

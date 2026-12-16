@@ -35,14 +35,25 @@ steps:
       path: /traces-agent_builder.otel-default/_search?ignore_unavailable=true
       body:
         size: 0
+        # Today's spans, plus yesterday's spans that carry user.name: a round
+        # that starts before midnight UTC keeps its owner span on the day before.
         query:
           bool:
             filter:
+              - exists:
+                  field: attributes.gen_ai.conversation.id
+            should:
               - range:
                   "@timestamp":
                     gte: "now/d"
-              - exists:
-                  field: attributes.gen_ai.conversation.id
+              - bool:
+                  filter:
+                    - range:
+                        "@timestamp":
+                          gte: "now-1d/d"
+                    - exists:
+                        field: attributes.user.name
+            minimum_should_match: 1
         aggs:
           convs:
             terms:
@@ -51,8 +62,13 @@ steps:
             aggs:
               model_calls:
                 filter:
-                  wildcard:
-                    name: "chat *"
+                  bool:
+                    filter:
+                      - wildcard:
+                          name: "chat *"
+                      - range:
+                          "@timestamp":
+                            gte: "now/d"
                 aggs:
                   tin:
                     sum:
@@ -64,6 +80,12 @@ steps:
                 terms:
                   field: attributes.user.name
                   size: 1
+              # Drop conversations with no model calls today.
+              active_today:
+                bucket_selector:
+                  buckets_path:
+                    calls: model_calls._count
+                  script: "params.calls > 0"
 
   # With ignore_unavailable, a missing data stream returns zero shards instead
   # of an error.

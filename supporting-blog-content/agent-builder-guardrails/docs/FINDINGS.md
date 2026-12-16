@@ -242,3 +242,20 @@ Retest of the new meter on Docker labs: on 9.5.6 no span had `user.name`, even w
 9.6.0-SNAPSHOT the fallback worked too, and with `includeUserData` on the meter took the
 owner from the trace and skipped the lookup. One converse call on the snapshot timed out
 ("no heartbeat for 60000ms") and passed on rerun.
+
+## Meter rounds that cross midnight UTC, and 9.6.0 GA (Docker, mock model, 2026-12-16)
+
+The root `invoke_agent` span that carries `user.name` is stamped when the round starts, so
+a round that starts before midnight UTC and calls the model after it left today's `chat`
+spans without an owner span in the `now/d` window. The meter now also reads yesterday's
+spans that carry `user.name`, limits the token sums to today's `chat` spans, and drops
+conversations with no model calls today with a `bucket_selector`.
+
+On 9.6.0 (GA build, self-managed Docker):
+
+- Synthetic spans for a conversation with its owner span 30 seconds before midnight UTC
+  and a `chat` span 10 seconds after: the meter wrote today's row under the owner with
+  only today's tokens. A conversation active only yesterday got no row for today.
+- Lookup path (no `includeUserData`) and trace path (`--trace-user-data`) both wrote token
+  rows under the sender.
+- `verify.py` passed 7 of 7.
