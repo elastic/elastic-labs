@@ -7,7 +7,8 @@ the three workflows. Anything that changes live agent behaviour is opt-in:
   --sample-data     load sample policy rows (_default, alice, bob, carol)
   --enable-tracing  turn on Agent Builder trace collection with real conversation IDs
                     (agentBuilder:tracing:includeRealIds); the meter needs both
-  --trace-user-data also put the user name on traces (agentBuilder:tracing:includeUserData)
+  --trace-user-data also put the user name on traces (agentBuilder:tracing:includeUserData);
+                    the meter needs it on Serverless, where it can't read .chat-conversations
   --attach          put prompt_guardrail then agent_usage_guard at the front of the
                     space-wide pre-execution list (affects EVERY agent in the space).
                     Workflows already in the list are kept, after the guards.
@@ -156,7 +157,11 @@ def preflight():
         die(
             f"license is '{kind}': Workflows and Agent Builder need Enterprise or a trial"
         )
-    print(f"  Kibana {v}, license {kind}")
+    flavor = status.get("version", {}).get("build_flavor", "")
+    print(
+        f"  Kibana {v}{' (Serverless)' if flavor == 'serverless' else ''}, license {kind}"
+    )
+    return flavor == "serverless"
 
 
 def main():
@@ -177,7 +182,12 @@ def main():
     a = ap.parse_args()
 
     print(f"Space: {SPACE}")
-    preflight()
+    serverless = preflight()
+    if serverless and not a.trace_user_data:
+        print(
+            "  note: on Serverless the meter can't read .chat-conversations, so token rows"
+            " need --trace-user-data to name their owner"
+        )
     print("Indices")
     ensure_usage_pipeline()
     ensure_index("agentbuilder-policy", "setup/index_policy.json")
