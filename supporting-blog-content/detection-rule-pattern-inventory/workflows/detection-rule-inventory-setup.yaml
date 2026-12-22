@@ -1,0 +1,1063 @@
+version: "1"
+name: "Detection Rule Pattern Inventory Setup"
+description: "Idempotently creates or updates the ingest pipeline, index template, data stream, failure-log lookup index, and Kibana data view for the Detection Rule Pattern Inventory, with an optional ILM policy (bundled, your own, or none). Pauses with waitForInput before modifying an existing data stream when force=true."
+enabled: false
+tags: ["security", "detection-rules", "inventory", "setup"]
+
+# Manual trigger only. Never schedule this workflow. The Run action works while
+# the workflow is disabled, so it can stay disabled.
+#
+# Required privileges for the user who runs it:
+#   Kibana, in space_id:
+#     Analytics > Workflows: All
+#     Management > Data View Management: All    data view create and update
+#   Elasticsearch:
+#     cluster: manage_pipeline, manage_index_templates
+#     cluster: manage_ilm for the bundled policy, read_ilm for your own policy,
+#       neither for ilm_policy: none
+#     security-rule-inventory-*: create_index (data stream and failure lookup
+#       index), view_index_metadata (existence checks)
+#     force: true on an existing data stream also needs manage and manage_ilm
+#       on security-rule-inventory-* (_mapping, _settings, _ilm/remove,
+#       _rollover, and delete for recreate_destructive)
+#
+# Error handling: read checks use on-failure: continue and a guard. Every write
+# has a fallback workflow.fail that names the failed asset and says what was
+# already applied. Writes do not retry.
+settings:
+  # waitForInput time counts against the workflow timeout, so keep it generous.
+  timeout: "24h"
+  concurrency:
+    key: "detection-rule-inventory-setup-{{ inputs.data_stream_name | default: 'security-rule-inventory-default' }}"
+    strategy: "drop"
+    max: 1
+
+triggers:
+  - type: manual
+    inputs:
+      properties:
+        force:
+          type: boolean
+          default: false
+          description: "When true, update the existing ILM policy, ingest pipeline, index template, and data view. When the data stream already exists, pause with waitForInput to confirm safe_sync, recreate_destructive, or skip."
+        dry_run:
+          type: boolean
+          default: false
+          description: "When true, run the read-only existence checks and log the planned actions without writing or deleting anything. The waitForInput pause is skipped and logged as dry_run_would_prompt."
+        space_id:
+          type: string
+          default: "default"
+          description: "Kibana space for the Data View."
+        data_stream_name:
+          type: string
+          default: "security-rule-inventory-default"
+          pattern: "^security-rule-inventory-[a-z0-9._-]+$"
+          description: "Target data stream name. Must match security-rule-inventory-*."
+        ilm_policy:
+          type: string
+          default: "security-rule-inventory"
+          pattern: "^[A-Za-z0-9][A-Za-z0-9._-]{0,254}$"
+          description: "security-rule-inventory creates or updates the bundled policy from the ilm_* inputs. Any other name attaches that existing policy without changing it. none attaches no policy, so documents are kept until deleted. Changing the policy on an existing template or data stream needs force=true."
+        ilm_rollover_max_age:
+          type: string
+          default: "30d"
+          pattern: "^[0-9]+(ms|s|m|h|d)$"
+          description: "Bundled policy only."
+        ilm_rollover_max_primary_shard_size:
+          type: string
+          default: "10gb"
+          pattern: "^[0-9]+(b|kb|mb|gb|tb|pb)$"
+          description: "Bundled policy only."
+        ilm_delete_min_age:
+          type: string
+          default: "90d"
+          pattern: "^[0-9]+(ms|s|m|h|d)$"
+          description: "Bundled policy only."
+
+steps:
+  # ---------------------------------------------------------------------------
+  # Resolve inputs once. Every later read goes through `variables`.
+  # ---------------------------------------------------------------------------
+  - name: resolve_inputs
+    type: data.set
+    with:
+      force: "${{ inputs.force | default: false }}"
+      dry_run: "${{ inputs.dry_run | default: false }}"
+      space_id: "{{ inputs.space_id | default: 'default' }}"
+      data_stream_name: "{{ inputs.data_stream_name | default: 'security-rule-inventory-default' }}"
+      ilm_rollover_max_age: "{{ inputs.ilm_rollover_max_age | default: '30d' }}"
+      ilm_rollover_max_primary_shard_size: "{{ inputs.ilm_rollover_max_primary_shard_size | default: '10gb' }}"
+      ilm_delete_min_age: "{{ inputs.ilm_delete_min_age | default: '90d' }}"
+      ilm_policy_name: "{{ inputs.ilm_policy | default: 'security-rule-inventory' | strip }}"
+      bundled_ilm_policy: "security-rule-inventory"
+      pipeline_name: "detection-rule-inventory"
+      template_name: "security-rule-inventory"
+      failure_template_name: "security-rule-inventory-failures"
+      failure_index: "security-rule-inventory-failures"
+      data_view_id: "security-rule-inventory-default"
+      responded_by: ""
+
+  - name: derive_context
+    type: data.set
+    with:
+      api_prefix: "{% if variables.space_id == '' or variables.space_id == 'default' %}{% else %}/s/{{ variables.space_id }}{% endif %}"
+      name_prefix: "{{ variables.data_stream_name | slice: 0, 24 }}"
+      name_len: "${{ variables.data_stream_name | size }}"
+      ilm_mode: "{% if variables.ilm_policy_name == 'none' %}none{% elsif variables.ilm_policy_name == variables.bundled_ilm_policy %}bundled{% else %}existing{% endif %}"
+
+  # Defence in depth: the trigger input pattern already enforces this, but a
+  # destructive DELETE must never run against a name outside the template match.
+  - name: validate_name
+    type: data.set
+    with:
+      name_valid: "${{ variables.name_prefix == 'security-rule-inventory-' and variables.name_len > 24 and variables.data_stream_name != variables.failure_index }}"
+
+  - name: fail_invalid_name
+    type: workflow.fail
+    if: "variables.name_valid : false"
+    with:
+      message: "Invalid data_stream_name '{{ variables.data_stream_name }}'. It must start with security-rule-inventory- and have a suffix, and {{ variables.failure_index }} is reserved for the failure log. Nothing was changed."
+
+  # The data view is created in this space, so it must exist before any write.
+  - name: check_space
+    type: kibana.request
+    timeout: "30s"
+    on-failure:
+      continue: true
+    with:
+      method: "GET"
+      path: "/api/spaces/space/{{ variables.space_id }}"
+
+  - name: guard_space_exists
+    type: if
+    condition: "${{ steps.check_space.output.id == nil }}"
+    steps:
+      - name: fail_space_not_found
+        type: workflow.fail
+        with:
+          message: "Kibana space '{{ variables.space_id }}' does not exist or the run user cannot access it. Nothing was changed. Error: {{ steps.check_space.error.message | default: 'none' }}"
+
+  # ---------------------------------------------------------------------------
+  # 1. ILM policy (optional), selected by the ilm_policy input:
+  #   security-rule-inventory  create or update the bundled policy (index/ilm.json)
+  #   any other name           attach that existing policy; it is never modified
+  #   none                     no ILM; documents are kept until deleted
+  # Existence is `output != nil`. With on-failure: continue a 404 leaves the
+  # output empty and fills `error`; a 200 fills the output.
+  # ---------------------------------------------------------------------------
+  - name: check_ilm
+    type: elasticsearch.request
+    timeout: "30s"
+    if: "not variables.ilm_mode : none"
+    on-failure:
+      continue: true
+    with:
+      method: "GET"
+      path: "/_ilm/policy/{{ variables.ilm_policy_name | url_encode }}"
+
+  - name: plan_ilm
+    type: data.set
+    with:
+      ilm_exists: "${{ steps.check_ilm.output != nil }}"
+
+  - name: guard_existing_ilm
+    type: if
+    condition: "${{ variables.ilm_mode == 'existing' and variables.ilm_exists == false }}"
+    steps:
+      - name: fail_ilm_not_found
+        type: workflow.fail
+        with:
+          message: "ILM policy '{{ variables.ilm_policy_name }}' was not found or is not readable. Create it first, or set ilm_policy to security-rule-inventory (bundled policy) or none. Nothing was changed. Error: {{ steps.check_ilm.error.message | default: 'none' }}"
+
+  - name: plan_ilm_status
+    type: data.set
+    with:
+      ilm_status: "{% if variables.ilm_mode == 'none' %}not_used{% elsif variables.ilm_mode == 'existing' %}attached_existing{% elsif variables.ilm_exists == false %}{% if variables.dry_run %}dry_run_create{% else %}created{% endif %}{% elsif variables.force %}{% if variables.dry_run %}dry_run_update{% else %}updated{% endif %}{% else %}skipped_exists{% endif %}"
+
+  - name: log_ilm
+    type: console
+    with:
+      message: "ILM policy {{ variables.ilm_policy_name }}: mode={{ variables.ilm_mode }} exists={{ variables.ilm_exists }} force={{ variables.force }} dry_run={{ variables.dry_run }} planned_status={{ variables.ilm_status }}{% if variables.ilm_mode != 'bundled' %} (ilm_* inputs ignored){% endif %}"
+
+  - name: branch_write_ilm
+    type: if
+    condition: "${{ variables.ilm_status == 'created' or variables.ilm_status == 'updated' }}"
+    steps:
+      - name: put_ilm
+        type: elasticsearch.request
+        timeout: "30s"
+        on-failure:
+          fallback:
+            - name: fail_put_ilm
+              type: workflow.fail
+              with:
+                message: "Setup stopped: could not create or update ILM policy {{ variables.bundled_ilm_policy }}. Earlier steps were applied and later steps did not run. Fix the cause and run setup again. Error: {{ steps.put_ilm.error.message }}"
+        with:
+          method: "PUT"
+          path: "/_ilm/policy/{{ variables.bundled_ilm_policy }}"
+          body:
+            policy:
+              _meta:
+                description: "ILM policy for security-rule-inventory-*: hot rollover at {{ variables.ilm_rollover_max_age }} or {{ variables.ilm_rollover_max_primary_shard_size }}, delete at {{ variables.ilm_delete_min_age }} after rollover."
+              phases:
+                hot:
+                  min_age: "0ms"
+                  actions:
+                    rollover:
+                      max_age: "{{ variables.ilm_rollover_max_age }}"
+                      max_primary_shard_size: "{{ variables.ilm_rollover_max_primary_shard_size }}"
+                delete:
+                  min_age: "{{ variables.ilm_delete_min_age }}"
+                  actions:
+                    delete: {}
+
+  # ---------------------------------------------------------------------------
+  # 2. Ingest pipeline
+  # ---------------------------------------------------------------------------
+  - name: check_pipeline
+    type: elasticsearch.request
+    timeout: "30s"
+    on-failure:
+      continue: true
+    with:
+      method: "GET"
+      path: "/_ingest/pipeline/detection-rule-inventory"
+
+  - name: plan_pipeline
+    type: data.set
+    with:
+      pipeline_exists: "${{ steps.check_pipeline.output != nil }}"
+
+  - name: plan_pipeline_status
+    type: data.set
+    with:
+      pipeline_status: "{% if variables.pipeline_exists == false %}{% if variables.dry_run %}dry_run_create{% else %}created{% endif %}{% elsif variables.force %}{% if variables.dry_run %}dry_run_update{% else %}updated{% endif %}{% else %}skipped_exists{% endif %}"
+
+  - name: log_pipeline
+    type: console
+    with:
+      message: "Ingest pipeline detection-rule-inventory: exists={{ variables.pipeline_exists }} force={{ variables.force }} dry_run={{ variables.dry_run }} planned_status={{ variables.pipeline_status }}"
+
+  - name: branch_write_pipeline
+    type: if
+    condition: "${{ variables.pipeline_status == 'created' or variables.pipeline_status == 'updated' }}"
+    steps:
+      - name: put_pipeline
+        type: elasticsearch.request
+        timeout: "30s"
+        on-failure:
+          fallback:
+            - name: fail_put_pipeline
+              type: workflow.fail
+              with:
+                message: "Setup stopped: could not create or update ingest pipeline detection-rule-inventory. Earlier steps were applied and later steps did not run. Fix the cause and run setup again. Error: {{ steps.put_pipeline.error.message }}"
+        with:
+          method: "PUT"
+          path: "/_ingest/pipeline/detection-rule-inventory"
+          body:
+            description: Normalises source.pattern for Detection Rule Pattern Inventory docs and builds the percolator query (source.pattern_query) that matches target.data_source.
+            processors:
+            - script:
+                description: Ensure source is a map and default is_exclusion to false
+                source: if (ctx.source == null) { ctx.source = new HashMap(); } if (ctx.source.is_exclusion == null) { ctx.source.is_exclusion = false; }
+            - script:
+                description: 'kind none: no percolator query; remove empty or null pattern'
+                if: ctx.source.kind == 'none'
+                source: ctx.source.remove('pattern_query'); if (!(ctx.source.pattern instanceof String) || ctx.source.pattern.trim().isEmpty()) { ctx.source.remove('pattern'); } ctx.source.is_exclusion = false; ctx.source.remove('doc_count'); ctx.source.remove('has_data'); ctx.source.remove('count_window'); ctx.source.remove('data_view_doc_count'); ctx.source.count_status = 'not_applicable';
+            - drop:
+                description: 'Drop docs with no usable pattern: null, non-string, blank, or an exclusion with an empty body'
+                if: ctx.source.kind != 'none' && (!(ctx.source.pattern instanceof String) || ctx.source.pattern.trim().isEmpty() || (ctx.source.pattern.trim().startsWith('-') && ctx.source.pattern.trim().substring(1).trim().isEmpty()))
+            - script:
+                description: Trim and lowercase pattern, set is_exclusion, remote_cluster, and pattern_query
+                if: ctx.source.kind != 'none'
+                source: 'String p = ((String) ctx.source.pattern).trim().toLowerCase(Locale.ROOT); ctx.source.pattern = p; String effective = p; if (p.startsWith(''-'')) { ctx.source.is_exclusion = true; effective = p.substring(1).trim(); } else { ctx.source.is_exclusion = false; } int idx = effective.indexOf('':''); if (idx > 0) { ctx.source.remote_cluster = effective.substring(0, idx); } ctx.source.pattern_query = [''wildcard'': [''target.data_source'': [''value'': effective, ''case_insensitive'': true]]];'
+            - script:
+                description: Derive has_data from doc_count; never store has_data when the count is missing or failed
+                if: ctx.source.kind != 'none'
+                source: if (ctx.source.doc_count instanceof Number) { ctx.source.has_data = ((Number) ctx.source.doc_count).longValue() > 0; if (ctx.source.count_status == null) { ctx.source.count_status = 'ok'; } } else if (ctx.source.doc_count == null) { ctx.source.remove('has_data'); if (ctx.source.count_status == null) { ctx.source.count_status = 'not_applicable'; } }
+
+  # ---------------------------------------------------------------------------
+  # 3. Composable index template
+  # ---------------------------------------------------------------------------
+  - name: check_template
+    type: elasticsearch.request
+    timeout: "30s"
+    on-failure:
+      continue: true
+    with:
+      method: "GET"
+      path: "/_index_template/security-rule-inventory"
+
+  - name: plan_template
+    type: data.set
+    with:
+      template_exists: "${{ steps.check_template.output != nil }}"
+
+  - name: plan_template_status
+    type: data.set
+    with:
+      template_status: "{% if variables.template_exists == false %}{% if variables.dry_run %}dry_run_create{% else %}created{% endif %}{% elsif variables.force %}{% if variables.dry_run %}dry_run_update{% else %}updated{% endif %}{% else %}skipped_exists{% endif %}"
+
+  - name: log_template
+    type: console
+    with:
+      message: "Index template security-rule-inventory: exists={{ variables.template_exists }} force={{ variables.force }} dry_run={{ variables.dry_run }} planned_status={{ variables.template_status }} lifecycle={% if variables.ilm_mode == 'none' %}none{% else %}{{ variables.ilm_policy_name }}{% endif %}"
+
+  # index.lifecycle.name is set only when an ILM policy is selected.
+  - name: build_template_settings
+    type: data.parseJson
+    source: >-
+      {"index.number_of_shards":1,"index.auto_expand_replicas":"0-1","index.default_pipeline":"detection-rule-inventory"{% if variables.ilm_mode != 'none' %},"index.lifecycle.name":{{ variables.ilm_policy_name | json }}{% endif %}}
+
+  - name: branch_write_template
+    type: if
+    condition: "${{ variables.template_status == 'created' or variables.template_status == 'updated' }}"
+    steps:
+      - name: put_template
+        type: elasticsearch.request
+        timeout: "30s"
+        on-failure:
+          fallback:
+            - name: fail_put_template
+              type: workflow.fail
+              with:
+                message: "Setup stopped: could not create or update index template security-rule-inventory. Earlier steps were applied and later steps did not run. Fix the cause and run setup again. Error: {{ steps.put_template.error.message }}"
+        with:
+          method: "PUT"
+          path: "/_index_template/security-rule-inventory"
+          body:
+            index_patterns:
+            - security-rule-inventory-*
+            priority: 500
+            data_stream: {}
+            _meta:
+              description: Composable index template for the Detection Rule Pattern Inventory (one document per referenced index pattern per enabled rule).
+              lifecycle: "{% if variables.ilm_mode == 'none' %}No ILM policy. Documents are kept until deleted.{% else %}ILM policy {{ variables.ilm_policy_name }}.{% endif %}"
+            template:
+              settings: "${{ steps.build_template_settings.output }}"
+              mappings:
+                properties:
+                  '@timestamp':
+                    type: date
+                  run:
+                    properties:
+                      id:
+                        type: keyword
+                      started_at:
+                        type: date
+                      triggered_by:
+                        type: keyword
+                      space_id:
+                        type: keyword
+                  rule:
+                    properties:
+                      id:
+                        type: keyword
+                      rule_id:
+                        type: keyword
+                      name:
+                        type: text
+                        fields:
+                          keyword:
+                            type: keyword
+                            ignore_above: 512
+                      type:
+                        type: keyword
+                      severity:
+                        type: keyword
+                      language:
+                        type: keyword
+                      interval:
+                        type: keyword
+                      tags:
+                        type: keyword
+                      author:
+                        type: keyword
+                      machine_learning_job_id:
+                        type: keyword
+                      risk_score:
+                        type: float
+                      version:
+                        type: long
+                      revision:
+                        type: long
+                      enabled:
+                        type: boolean
+                      immutable:
+                        type: boolean
+                      updated_at:
+                        type: date
+                      created_at:
+                        type: date
+                      query:
+                        type: match_only_text
+                      threat:
+                        type: object
+                        dynamic: false
+                        properties:
+                          framework:
+                            type: keyword
+                          tactic:
+                            properties:
+                              id:
+                                type: keyword
+                              name:
+                                type: keyword
+                              reference:
+                                type: keyword
+                          technique:
+                            properties:
+                              id:
+                                type: keyword
+                              name:
+                                type: keyword
+                              reference:
+                                type: keyword
+                              subtechnique:
+                                properties:
+                                  id:
+                                    type: keyword
+                                  name:
+                                    type: keyword
+                                  reference:
+                                    type: keyword
+                      related_integrations:
+                        type: object
+                        dynamic: false
+                        properties:
+                          package:
+                            type: keyword
+                          integration:
+                            type: keyword
+                          version:
+                            type: keyword
+                      required_fields:
+                        type: object
+                        dynamic: false
+                        properties:
+                          name:
+                            type: keyword
+                          type:
+                            type: keyword
+                          ecs:
+                            type: boolean
+                  source:
+                    properties:
+                      kind:
+                        type: keyword
+                      pattern:
+                        type: keyword
+                      is_exclusion:
+                        type: boolean
+                      remote_cluster:
+                        type: keyword
+                      data_view_id:
+                        type: keyword
+                      data_view_title:
+                        type: keyword
+                      pattern_query:
+                        type: percolator
+                      doc_count:
+                        type: long
+                      has_data:
+                        type: boolean
+                      count_window:
+                        type: keyword
+                      count_status:
+                        type: keyword
+                      data_view_doc_count:
+                        type: long
+                  resolved:
+                    properties:
+                      status:
+                        type: keyword
+                      patterns:
+                        type: keyword
+                        ignore_above: 4096
+                      data_sources:
+                        type: keyword
+                      data_source_count:
+                        type: long
+                      remote_pattern_count:
+                        type: long
+                  target:
+                    properties:
+                      data_source:
+                        type: keyword
+
+  # ---------------------------------------------------------------------------
+  # 4. Data stream
+  # ---------------------------------------------------------------------------
+  - name: check_data_stream
+    type: elasticsearch.request
+    timeout: "30s"
+    if: "variables.name_valid : true"
+    on-failure:
+      continue: true
+    with:
+      method: "GET"
+      path: "/_data_stream/{{ variables.data_stream_name }}"
+
+  - name: plan_data_stream
+    type: data.set
+    with:
+      ds_exists: "${{ variables.name_valid == true and steps.check_data_stream.output != nil }}"
+
+  # pending_prompt means: exists, force=true, live run, so waitForInput runs.
+  - name: plan_data_stream_status
+    type: data.set
+    with:
+      ds_status: "{% if variables.name_valid == false %}invalid_name{% elsif variables.ds_exists == false %}{% if variables.dry_run %}dry_run_create{% else %}created{% endif %}{% elsif variables.force == false %}skipped_exists{% elsif variables.dry_run %}dry_run_would_prompt{% else %}pending_prompt{% endif %}"
+
+  - name: log_data_stream
+    type: console
+    with:
+      message: "Data stream {{ variables.data_stream_name }}: name_valid={{ variables.name_valid }} exists={{ variables.ds_exists }} force={{ variables.force }} dry_run={{ variables.dry_run }} planned_status={{ variables.ds_status }}{% if variables.ds_status == 'dry_run_would_prompt' %} (a live run would pause at confirm_existing_stream_action with safe_sync, recreate_destructive, or skip){% endif %}"
+
+  - name: branch_create_data_stream
+    type: if
+    condition: "${{ variables.ds_status == 'created' }}"
+    steps:
+      - name: put_data_stream
+        type: elasticsearch.request
+        timeout: "30s"
+        on-failure:
+          fallback:
+            - name: fail_put_data_stream
+              type: workflow.fail
+              with:
+                message: "Setup stopped: could not create data stream {{ variables.data_stream_name }}. Earlier steps were applied and later steps did not run. Fix the cause and run setup again. Error: {{ steps.put_data_stream.error.message }}"
+        with:
+          method: "PUT"
+          path: "/_data_stream/{{ variables.data_stream_name }}"
+
+  - name: branch_confirm_existing_stream
+    type: if
+    condition: "${{ variables.ds_status == 'pending_prompt' }}"
+    steps:
+      - name: confirm_existing_stream_action
+        type: waitForInput
+        timeout: "24h"
+        with:
+          message: |-
+            Data stream {{ variables.data_stream_name }} already exists and force=true. Choose how to proceed:
+            - safe_sync: apply additive _mapping and dynamic _settings updates (default pipeline and ILM policy), with an optional _rollover. All prior runs are preserved. {% if variables.ilm_mode == 'none' %}ilm_policy=none removes ILM from the existing backing indices.{% else %}The existing backing indices move to ILM policy {{ variables.ilm_policy_name }}, and its delete phase applies to them.{% endif %}
+            - recreate_destructive: DELETE the data stream and create it again. This permanently wipes every prior run stored in {{ variables.data_stream_name }}.
+            - skip: leave the data stream untouched.
+          schema:
+            type: object
+            properties:
+              action:
+                type: string
+                enum: ["safe_sync", "recreate_destructive", "skip"]
+                default: "safe_sync"
+                description: "safe_sync keeps data, recreate_destructive deletes all data, skip does nothing."
+              rollover_on_safe_sync:
+                type: boolean
+                default: false
+                description: "Only used with safe_sync. Roll the data stream over after syncing so new mappings apply to a fresh backing index."
+            required: ["action"]
+
+      - name: record_responder
+        type: data.set
+        with:
+          responded_by: "{{ steps.confirm_existing_stream_action.output.respondedBy }}"
+
+      - name: route_existing_stream_action
+        type: switch
+        expression: "{{ steps.confirm_existing_stream_action.output.response.action }}"
+        cases:
+          - match: safe_sync
+            steps:
+              - name: sync_mapping
+                type: elasticsearch.request
+                timeout: "60s"
+                on-failure:
+                  fallback:
+                    - name: fail_sync_mapping
+                      type: workflow.fail
+                      with:
+                        message: "Setup stopped: could not update the mapping of {{ variables.data_stream_name }}. Existing data is unchanged. Earlier steps were applied and later steps did not run. Fix the cause and run setup again. Error: {{ steps.sync_mapping.error.message }}"
+                with:
+                  method: "PUT"
+                  path: "/{{ variables.data_stream_name }}/_mapping"
+                  body:
+                    properties:
+                      '@timestamp':
+                        type: date
+                      run:
+                        properties:
+                          id:
+                            type: keyword
+                          started_at:
+                            type: date
+                          triggered_by:
+                            type: keyword
+                          space_id:
+                            type: keyword
+                      rule:
+                        properties:
+                          id:
+                            type: keyword
+                          rule_id:
+                            type: keyword
+                          name:
+                            type: text
+                            fields:
+                              keyword:
+                                type: keyword
+                                ignore_above: 512
+                          type:
+                            type: keyword
+                          severity:
+                            type: keyword
+                          language:
+                            type: keyword
+                          interval:
+                            type: keyword
+                          tags:
+                            type: keyword
+                          author:
+                            type: keyword
+                          machine_learning_job_id:
+                            type: keyword
+                          risk_score:
+                            type: float
+                          version:
+                            type: long
+                          revision:
+                            type: long
+                          enabled:
+                            type: boolean
+                          immutable:
+                            type: boolean
+                          updated_at:
+                            type: date
+                          created_at:
+                            type: date
+                          query:
+                            type: match_only_text
+                          threat:
+                            type: object
+                            dynamic: false
+                            properties:
+                              framework:
+                                type: keyword
+                              tactic:
+                                properties:
+                                  id:
+                                    type: keyword
+                                  name:
+                                    type: keyword
+                                  reference:
+                                    type: keyword
+                              technique:
+                                properties:
+                                  id:
+                                    type: keyword
+                                  name:
+                                    type: keyword
+                                  reference:
+                                    type: keyword
+                                  subtechnique:
+                                    properties:
+                                      id:
+                                        type: keyword
+                                      name:
+                                        type: keyword
+                                      reference:
+                                        type: keyword
+                          related_integrations:
+                            type: object
+                            dynamic: false
+                            properties:
+                              package:
+                                type: keyword
+                              integration:
+                                type: keyword
+                              version:
+                                type: keyword
+                          required_fields:
+                            type: object
+                            dynamic: false
+                            properties:
+                              name:
+                                type: keyword
+                              type:
+                                type: keyword
+                              ecs:
+                                type: boolean
+                      source:
+                        properties:
+                          kind:
+                            type: keyword
+                          pattern:
+                            type: keyword
+                          is_exclusion:
+                            type: boolean
+                          remote_cluster:
+                            type: keyword
+                          data_view_id:
+                            type: keyword
+                          data_view_title:
+                            type: keyword
+                          pattern_query:
+                            type: percolator
+                          doc_count:
+                            type: long
+                          has_data:
+                            type: boolean
+                          count_window:
+                            type: keyword
+                          count_status:
+                            type: keyword
+                          data_view_doc_count:
+                            type: long
+                      resolved:
+                        properties:
+                          status:
+                            type: keyword
+                          patterns:
+                            type: keyword
+                            ignore_above: 4096
+                          data_sources:
+                            type: keyword
+                          data_source_count:
+                            type: long
+                          remote_pattern_count:
+                            type: long
+                      target:
+                        properties:
+                          data_source:
+                            type: keyword
+
+              - name: build_sync_settings
+                type: data.parseJson
+                source: >-
+                  {"index.default_pipeline":"detection-rule-inventory"{% if variables.ilm_mode != 'none' %},"index.lifecycle.name":{{ variables.ilm_policy_name | json }}{% endif %}}
+
+              - name: sync_settings
+                type: elasticsearch.request
+                timeout: "60s"
+                on-failure:
+                  fallback:
+                    - name: fail_sync_settings
+                      type: workflow.fail
+                      with:
+                        message: "Setup stopped: could not update the settings of {{ variables.data_stream_name }}. Existing data is unchanged. Earlier steps were applied and later steps did not run. Fix the cause and run setup again. Error: {{ steps.sync_settings.error.message }}"
+                with:
+                  method: "PUT"
+                  path: "/{{ variables.data_stream_name }}/_settings"
+                  body: "${{ steps.build_sync_settings.output }}"
+
+              - name: branch_remove_ilm
+                type: if
+                condition: "${{ variables.ilm_mode == 'none' }}"
+                steps:
+                  - name: remove_ilm
+                    type: elasticsearch.request
+                    timeout: "60s"
+                    on-failure:
+                      fallback:
+                        - name: fail_remove_ilm
+                          type: workflow.fail
+                          with:
+                            message: "Setup stopped: could not remove ILM from {{ variables.data_stream_name }}. Existing data is unchanged. Earlier steps were applied and later steps did not run. Fix the cause and run setup again. Error: {{ steps.remove_ilm.error.message }}"
+                    with:
+                      method: "POST"
+                      path: "/{{ variables.data_stream_name }}/_ilm/remove"
+
+              - name: branch_rollover_on_safe_sync
+                type: if
+                condition: "${{ steps.confirm_existing_stream_action.output.response.rollover_on_safe_sync == true }}"
+                steps:
+                  - name: rollover_data_stream
+                    type: elasticsearch.request
+                    timeout: "60s"
+                    on-failure:
+                      fallback:
+                        - name: fail_rollover_data_stream
+                          type: workflow.fail
+                          with:
+                            message: "Setup stopped: could not roll over {{ variables.data_stream_name }}. Mapping and settings were already synced. Earlier steps were applied and later steps did not run. Fix the cause and run setup again. Error: {{ steps.rollover_data_stream.error.message }}"
+                    with:
+                      method: "POST"
+                      path: "/{{ variables.data_stream_name }}/_rollover"
+
+                  - name: set_status_safe_synced_rolled_over
+                    type: data.set
+                    with:
+                      ds_status: "safe_synced_rolled_over"
+                else:
+                  - name: set_status_safe_synced
+                    type: data.set
+                    with:
+                      ds_status: "safe_synced"
+
+          - match: recreate_destructive
+            steps:
+              - name: delete_data_stream
+                type: elasticsearch.request
+                timeout: "60s"
+                on-failure:
+                  fallback:
+                    - name: fail_delete_data_stream
+                      type: workflow.fail
+                      with:
+                        message: "Setup stopped: could not delete data stream {{ variables.data_stream_name }}, so nothing was removed. Earlier steps were applied and later steps did not run. Fix the cause and run setup again. Error: {{ steps.delete_data_stream.error.message }}"
+                with:
+                  method: "DELETE"
+                  path: "/_data_stream/{{ variables.data_stream_name }}"
+
+              - name: recreate_data_stream
+                type: elasticsearch.request
+                timeout: "60s"
+                on-failure:
+                  fallback:
+                    - name: fail_recreate_data_stream
+                      type: workflow.fail
+                      with:
+                        message: "Setup stopped: data stream {{ variables.data_stream_name }} was deleted but could not be recreated. The inventory workflow fails until it exists. Run setup again with force=false to create it. Error: {{ steps.recreate_data_stream.error.message }}"
+                with:
+                  method: "PUT"
+                  path: "/_data_stream/{{ variables.data_stream_name }}"
+
+              - name: set_status_recreated_destructive
+                type: data.set
+                with:
+                  ds_status: "recreated_destructive"
+
+          - match: skip
+            steps:
+              - name: log_skipped_by_user
+                type: console
+                with:
+                  message: "Data stream {{ variables.data_stream_name }} left untouched: skipped by user."
+
+              - name: set_status_skipped_by_user
+                type: data.set
+                with:
+                  ds_status: "skipped_by_user"
+        default:
+          - name: log_skipped_by_default
+            type: console
+            with:
+              message: "Data stream {{ variables.data_stream_name }} left untouched: unrecognised action, treated as skip."
+
+          - name: set_status_skipped_by_default
+            type: data.set
+            with:
+              ds_status: "skipped_by_user"
+
+  # ---------------------------------------------------------------------------
+  # 5. Failure log: lookup index written by the failure-log workflow
+  # (workflows.failed) and joined by the dashboard to drop failed runs. The
+  # template has priority 600 so it wins over the data stream template for this
+  # one name. Only run.id matches an inventory field; the rest is failure.* so a
+  # LOOKUP JOIN cannot overwrite inventory columns. No ILM: a lookup index does
+  # not roll over. An existing failure index is never modified.
+  # ---------------------------------------------------------------------------
+  - name: check_failure_template
+    type: elasticsearch.request
+    timeout: "30s"
+    on-failure:
+      continue: true
+    with:
+      method: "GET"
+      path: "/_index_template/{{ variables.failure_template_name }}"
+
+  - name: plan_failure_template
+    type: data.set
+    with:
+      failure_template_exists: "${{ steps.check_failure_template.output != nil }}"
+
+  - name: plan_failure_template_status
+    type: data.set
+    with:
+      failure_template_status: "{% if variables.failure_template_exists == false %}{% if variables.dry_run %}dry_run_create{% else %}created{% endif %}{% elsif variables.force %}{% if variables.dry_run %}dry_run_update{% else %}updated{% endif %}{% else %}skipped_exists{% endif %}"
+
+  - name: log_failure_template
+    type: console
+    with:
+      message: "Index template {{ variables.failure_template_name }}: exists={{ variables.failure_template_exists }} force={{ variables.force }} dry_run={{ variables.dry_run }} planned_status={{ variables.failure_template_status }}"
+
+  - name: branch_write_failure_template
+    type: if
+    condition: "${{ variables.failure_template_status == 'created' or variables.failure_template_status == 'updated' }}"
+    steps:
+      - name: put_failure_template
+        type: elasticsearch.request
+        timeout: "30s"
+        on-failure:
+          fallback:
+            - name: fail_put_failure_template
+              type: workflow.fail
+              with:
+                message: "Setup stopped: could not create or update index template {{ variables.failure_template_name }}. The inventory assets were applied; the failure index and data view were not. Fix the cause and run setup again. Error: {{ steps.put_failure_template.error.message }}"
+        with:
+          method: "PUT"
+          path: "/_index_template/{{ variables.failure_template_name }}"
+          body:
+            index_patterns:
+              - "{{ variables.failure_index }}"
+            priority: 600
+            _meta:
+              description: "Failed runs of the Detection Rule Pattern Inventory workflow, one document per failed execution. The dashboard joins run.id to exclude them."
+            template:
+              settings:
+                index.mode: lookup
+                index.auto_expand_replicas: "0-1"
+              mappings:
+                dynamic: false
+                properties:
+                  run:
+                    properties:
+                      id:
+                        type: keyword
+                  failure:
+                    properties:
+                      started_at:
+                        type: date
+                      failed_at:
+                        type: date
+                      space_id:
+                        type: keyword
+                      workflow_id:
+                        type: keyword
+                      workflow_name:
+                        type: keyword
+                      message:
+                        type: keyword
+                        ignore_above: 4096
+                      step_name:
+                        type: keyword
+                      step_id:
+                        type: keyword
+                      step_execution_id:
+                        type: keyword
+                      handler_execution_id:
+                        type: keyword
+
+  - name: check_failure_index
+    type: elasticsearch.request
+    timeout: "30s"
+    on-failure:
+      continue: true
+    with:
+      method: "GET"
+      path: "/{{ variables.failure_index }}/_settings/index.mode"
+
+  - name: plan_failure_index
+    type: data.set
+    with:
+      failure_index_mode: "{% if steps.check_failure_index.output != nil %}{{ steps.check_failure_index.output[variables.failure_index].settings.index.mode | default: 'standard' }}{% endif %}"
+      failure_index_status: "{% if steps.check_failure_index.output != nil %}skipped_exists{% elsif variables.dry_run %}dry_run_create{% else %}created{% endif %}"
+
+  - name: log_failure_index
+    type: console
+    with:
+      message: "Lookup index {{ variables.failure_index }}: planned_status={{ variables.failure_index_status }}{% if variables.failure_index_mode != '' %} index.mode={{ variables.failure_index_mode }}{% endif %}"
+
+  - name: fail_failure_index_mode
+    type: workflow.fail
+    if: "variables.failure_index_status : skipped_exists and not variables.failure_index_mode : lookup"
+    with:
+      message: "Setup stopped: {{ variables.failure_index }} exists with index.mode {{ variables.failure_index_mode }}, but the dashboard needs a lookup index for LOOKUP JOIN. Reindex its documents into a new lookup index created from template {{ variables.failure_template_name }}. The data view was not changed."
+
+  - name: branch_create_failure_index
+    type: if
+    condition: "${{ variables.failure_index_status == 'created' }}"
+    steps:
+      - name: put_failure_index
+        type: elasticsearch.request
+        timeout: "30s"
+        on-failure:
+          fallback:
+            - name: fail_put_failure_index
+              type: workflow.fail
+              with:
+                message: "Setup stopped: could not create lookup index {{ variables.failure_index }}. The inventory assets and failure template were applied; the data view was not. The dashboard needs this index. Fix the cause and run setup again. Error: {{ steps.put_failure_index.error.message }}"
+        with:
+          method: "PUT"
+          path: "/{{ variables.failure_index }}"
+
+  # ---------------------------------------------------------------------------
+  # 6. Kibana data view
+  # ---------------------------------------------------------------------------
+  - name: check_data_view
+    type: kibana.request
+    timeout: "30s"
+    on-failure:
+      continue: true
+    with:
+      method: "GET"
+      path: "{{ variables.api_prefix }}/api/data_views/data_view/security-rule-inventory-default"
+
+  - name: plan_data_view
+    type: data.set
+    with:
+      dv_exists: "${{ steps.check_data_view.output != nil }}"
+
+  - name: plan_data_view_status
+    type: data.set
+    with:
+      dv_status: "{% if variables.dv_exists == false %}{% if variables.dry_run %}dry_run_create{% else %}created{% endif %}{% elsif variables.force %}{% if variables.dry_run %}dry_run_update{% else %}updated{% endif %}{% else %}skipped_exists{% endif %}"
+
+  - name: log_data_view
+    type: console
+    with:
+      message: "Data view security-rule-inventory-default (space {{ variables.space_id }}): exists={{ variables.dv_exists }} force={{ variables.force }} dry_run={{ variables.dry_run }} planned_status={{ variables.dv_status }}"
+
+  - name: branch_create_data_view
+    type: if
+    condition: "${{ variables.dv_status == 'created' }}"
+    steps:
+      - name: post_data_view
+        type: kibana.request
+        timeout: "30s"
+        on-failure:
+          fallback:
+            - name: fail_post_data_view
+              type: workflow.fail
+              with:
+                message: "Setup stopped: could not create data view security-rule-inventory-default in space {{ variables.space_id }}. All Elasticsearch assets were applied. Fix the cause and run setup again. Error: {{ steps.post_data_view.error.message }}"
+        with:
+          method: "POST"
+          path: "{{ variables.api_prefix }}/api/data_views/data_view"
+          body:
+            data_view:
+              id: security-rule-inventory-default
+              title: security-rule-inventory-*
+              name: Security Rule Inventory
+              timeFieldName: '@timestamp'
+
+  - name: branch_update_data_view
+    type: if
+    condition: "${{ variables.dv_status == 'updated' }}"
+    steps:
+      - name: put_data_view
+        type: kibana.request
+        timeout: "30s"
+        on-failure:
+          fallback:
+            - name: fail_put_data_view
+              type: workflow.fail
+              with:
+                message: "Setup stopped: could not update data view security-rule-inventory-default in space {{ variables.space_id }}. All Elasticsearch assets were applied. Fix the cause and run setup again. Error: {{ steps.put_data_view.error.message }}"
+        with:
+          # Kibana updates a data view with POST on the id route. PUT returns 404.
+          method: "POST"
+          path: "{{ variables.api_prefix }}/api/data_views/data_view/security-rule-inventory-default"
+          body:
+            data_view:
+              title: "security-rule-inventory-*"
+              name: "Security Rule Inventory"
+              timeFieldName: "@timestamp"
+
+  # ---------------------------------------------------------------------------
+  # 7. Final summary
+  # ---------------------------------------------------------------------------
+  - name: final_summary
+    type: console
+    with:
+      message: "SUMMARY force={{ variables.force }} dry_run={{ variables.dry_run }} space_id={{ variables.space_id }} data_stream_name={{ variables.data_stream_name }} ilm_policy={{ variables.ilm_policy_name }} ilm={{ variables.ilm_status }} pipeline={{ variables.pipeline_status }} template={{ variables.template_status }} data_stream={{ variables.ds_status }} failure_template={{ variables.failure_template_status }} failure_index={{ variables.failure_index_status }} data_view={{ variables.dv_status }}{% if variables.responded_by != '' %} responded_by={{ variables.responded_by }}{% endif %}"
