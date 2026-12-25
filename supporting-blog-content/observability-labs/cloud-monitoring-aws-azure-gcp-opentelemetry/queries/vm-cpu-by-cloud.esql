@@ -1,0 +1,10 @@
+FROM metrics-aws.ec2.otel-*, metrics-azure.monitor.otel-*, metrics-gcp.compute.otel-*
+| EVAL cpu_pct = CASE(
+    cloud.provider == "aws" AND stat == "Average", `amazonaws.com/AWS/EC2/CPUUtilization`,
+    cloud.provider == "azure", azure_percentage_cpu_average,
+    cloud.provider == "gcp", `compute.googleapis.com/instance/cpu/utilization` * 100)
+| WHERE cpu_pct IS NOT NULL
+| STATS avg_cpu_pct = ROUND(AVG(cpu_pct), 1), peak_cpu_pct = ROUND(MAX(cpu_pct), 1), samples = COUNT(*)
+    BY cloud.provider
+| SORT cloud.provider
+| LIMIT 10

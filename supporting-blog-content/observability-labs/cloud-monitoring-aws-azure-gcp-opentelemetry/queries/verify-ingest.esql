@@ -1,0 +1,5 @@
+FROM metrics-aws.*.otel-*, metrics-azure.*.otel-*, metrics-gcp.*.otel-*
+| WHERE cloud.provider IS NOT NULL
+| STATS documents = COUNT(*), newest = MAX(@timestamp) BY cloud.provider, data_stream.dataset
+| SORT cloud.provider, data_stream.dataset
+| LIMIT 20

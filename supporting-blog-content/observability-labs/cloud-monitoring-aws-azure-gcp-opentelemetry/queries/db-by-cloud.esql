@@ -1,0 +1,13 @@
+FROM metrics-aws.rds.otel-*, metrics-azure.monitor.otel-*, metrics-gcp.cloudsql_postgresql.otel-*
+| EVAL cpu_pct = CASE(
+      cloud.provider == "aws" AND stat == "Average", `amazonaws.com/AWS/RDS/CPUUtilization`,
+      cloud.provider == "azure", azure_cpu_percent_average,
+      cloud.provider == "gcp", `cloudsql.googleapis.com/database/cpu/utilization` * 100),
+    connections = CASE(
+      cloud.provider == "aws" AND stat == "Average", `amazonaws.com/AWS/RDS/DatabaseConnections`,
+      cloud.provider == "azure", azure_active_connections_average,
+      cloud.provider == "gcp" AND database == "postgres", TO_DOUBLE(`cloudsql.googleapis.com/database/postgresql/num_backends`))
+| STATS avg_cpu_pct = ROUND(AVG(cpu_pct), 1), avg_connections = ROUND(AVG(connections), 1)
+    BY cloud.provider
+| SORT cloud.provider
+| LIMIT 10

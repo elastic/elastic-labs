@@ -1,0 +1,111 @@
+# One Elastic Agent (OTel mode), three cloud metric receivers, one pipeline.
+extensions:
+  # AWS: Elastic's credentials extension, shared by every aws_cloudwatch receiver.
+  awscredentialsprovider:
+    credentials:
+      access_key_id: ${env:AWS_ACCESS_KEY_ID}
+      secret_access_key: ${env:AWS_SECRET_ACCESS_KEY}
+  # Azure: a read-only service principal (Monitoring Reader on one resource group).
+  azure_auth:
+    service_principal:
+      tenant_id: ${env:AZURE_TENANT_ID}
+      client_id: ${env:AZURE_CLIENT_ID}
+      client_secret: ${env:AZURE_CLIENT_SECRET}
+  # GCP: no extension. The receiver uses Application Default Credentials.
+
+receivers:
+  aws_cloudwatch/ec2:
+    region: ${env:AWS_REGION}
+    credentials_provider: awscredentialsprovider
+    metrics:
+      collection_interval: 5m
+      period: 5m
+      discovery:
+        filters: { namespace: AWS/EC2 }
+        limit: 200
+        # The EC2 OpenTelemetry Assets dashboards read Average, Maximum and Sum.
+        stats: [Average, Maximum, Sum]
+  aws_cloudwatch/rds:
+    region: ${env:AWS_REGION}
+    credentials_provider: awscredentialsprovider
+    metrics:
+      collection_interval: 5m
+      period: 1m
+      discovery:
+        filters: { namespace: AWS/RDS }
+        limit: 200
+        # The RDS OpenTelemetry Assets dashboards read Average, Maximum and Minimum.
+        stats: [Average, Maximum, Minimum]
+  aws_cloudwatch/s3:
+    region: ${env:AWS_REGION}
+    credentials_provider: awscredentialsprovider
+    metrics:
+      # S3 storage metrics are published once a day.
+      collection_interval: 24h
+      period: 24h
+      discovery:
+        filters: { namespace: AWS/S3 }
+        limit: 50
+        stats: [Average]
+
+  azure_monitor:
+    subscription_ids: ["${env:AZURE_SUBSCRIPTION_ID}"]
+    resource_groups: ["${env:AZURE_RESOURCE_GROUP}"]
+    auth:
+      authenticator: azure_auth
+    collection_interval: 60s
+    resource_attributes:
+      azuremonitor.subscription_id:
+        enabled: true
+    services:
+      - Microsoft.Compute/virtualMachines
+      - Microsoft.DBforPostgreSQL/flexibleServers
+      - Microsoft.Storage/storageAccounts
+
+  googlecloudmonitoring:
+    project_id: ${env:GCP_PROJECT_ID}
+    collection_interval: 60s
+    metrics_list:
+      - metric_descriptor_filter: 'metric.type = starts_with("compute.googleapis.com/instance/")'
+      - metric_descriptor_filter: 'metric.type = starts_with("cloudsql.googleapis.com/database/")'
+      - metric_descriptor_filter: 'metric.type = starts_with("storage.googleapis.com/")'
+
+processors:
+  batch: {}
+  transform/route:
+    error_mode: ignore
+    metric_statements:
+      # Tag every resource with its cloud, so one query can group by cloud.provider.
+      # The AWS receiver already sets it; Azure and GCP do not.
+      - context: resource
+        statements:
+          - set(resource.attributes["cloud.provider"], "azure") where resource.attributes["azuremonitor.subscription_id"] != nil
+          - set(resource.attributes["cloud.provider"], "gcp") where resource.attributes["gcp.resource_type"] != nil
+      - context: datapoint
+        statements:
+          # Same flattening the AWS CloudWatch input package applies, so each
+          # CloudWatch dimension (InstanceId, DBInstanceIdentifier...) is its own field.
+          - merge_maps(datapoint.attributes, datapoint.attributes["Dimensions"], "upsert") where IsMap(datapoint.attributes["Dimensions"])
+          - delete_key(datapoint.attributes, "Dimensions") where IsMap(datapoint.attributes["Dimensions"])
+          # Route each source to the data stream its dashboards read. The exporter
+          # adds the ".otel" suffix, so "aws.ec2" lands in metrics-aws.ec2.otel-default.
+          - set(datapoint.attributes["data_stream.dataset"], "aws.ec2") where datapoint.attributes["Namespace"] == "AWS/EC2"
+          - set(datapoint.attributes["data_stream.dataset"], "aws.rds") where datapoint.attributes["Namespace"] == "AWS/RDS"
+          - set(datapoint.attributes["data_stream.dataset"], "aws.s3") where datapoint.attributes["Namespace"] == "AWS/S3"
+          - set(datapoint.attributes["data_stream.dataset"], "azure.monitor") where HasPrefix(metric.name, "azure_")
+          - set(datapoint.attributes["data_stream.dataset"], "gcp.compute") where HasPrefix(metric.name, "compute.googleapis.com/")
+          - set(datapoint.attributes["data_stream.dataset"], "gcp.cloudsql_postgresql") where HasPrefix(metric.name, "cloudsql.googleapis.com/")
+          - set(datapoint.attributes["data_stream.dataset"], "gcp.cloudstorage") where HasPrefix(metric.name, "storage.googleapis.com/")
+
+exporters:
+  elasticsearch:
+    endpoint: ${env:ES_ENDPOINT}
+    api_key: ${env:ES_API_KEY}
+
+service:
+  extensions: [awscredentialsprovider, azure_auth]
+  pipelines:
+    metrics:
+      receivers: [aws_cloudwatch/ec2, aws_cloudwatch/rds, aws_cloudwatch/s3, azure_monitor, googlecloudmonitoring]
+      processors: [transform/route, batch]
+      exporters: [elasticsearch]
