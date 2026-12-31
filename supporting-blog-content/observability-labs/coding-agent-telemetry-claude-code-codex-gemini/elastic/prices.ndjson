@@ -1,0 +1,8 @@
+{"index":{}}
+{"gen_ai.request.model":"gpt-6-luna","input_usd_per_mtok":1.25,"cached_input_usd_per_mtok":0.125,"output_usd_per_mtok":10.0,"note":"example rate, replace with your contract"}
+{"index":{}}
+{"gen_ai.request.model":"gpt-5.6-terra","input_usd_per_mtok":0.25,"cached_input_usd_per_mtok":0.025,"output_usd_per_mtok":2.0,"note":"example rate, replace with your contract"}
+{"index":{}}
+{"gen_ai.request.model":"gemini-3.8-flash","input_usd_per_mtok":0.30,"cached_input_usd_per_mtok":0.03,"output_usd_per_mtok":2.50,"note":"example rate, replace with your contract"}
+{"index":{}}
+{"gen_ai.request.model":"gemini-3.5-flash-lite","input_usd_per_mtok":0.10,"cached_input_usd_per_mtok":0.01,"output_usd_per_mtok":0.40,"note":"example rate, replace with your contract"}

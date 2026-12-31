@@ -1,0 +1,11 @@
+FROM logs-claude_code.events.otel-*, logs-codex.otel-*, logs-gemini_cli.otel-*
+| WHERE gen_ai.usage.output_tokens IS NOT NULL
+| LOOKUP JOIN coding-agent-prices ON gen_ai.request.model
+| EVAL agent = COALESCE(gen_ai.agent.name, service.name),
+       cached = COALESCE(gen_ai.usage.cache_read.input_tokens, 0),
+       cost_usd = COALESCE(claude_code.events.cost_usd,
+         ((gen_ai.usage.input_tokens - cached) * input_usd_per_mtok
+          + cached * cached_input_usd_per_mtok
+          + gen_ai.usage.output_tokens * output_usd_per_mtok) / 1000000)
+| STATS requests = COUNT(*), spend_usd = ROUND(SUM(cost_usd), 2) BY agent
+| SORT spend_usd DESC

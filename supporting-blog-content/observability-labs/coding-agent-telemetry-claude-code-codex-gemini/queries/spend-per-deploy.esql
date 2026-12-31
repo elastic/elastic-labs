@@ -1,0 +1,17 @@
+FROM logs-claude_code.events.otel-*, logs-codex.otel-*, logs-gemini_cli.otel-*, traces-generic.otel-codingagents
+| EVAL is_deploy = COALESCE(cicd.pipeline.task.type == "deploy" AND deployment.environment.name == "production"
+         AND cicd.pipeline.task.run.result == "success", false),
+       repo = COALESCE(vcs.repository.name, MV_LAST(SPLIT(service.namespace, "/")))
+| WHERE gen_ai.usage.output_tokens IS NOT NULL OR is_deploy
+| LOOKUP JOIN coding-agent-prices ON gen_ai.request.model
+| EVAL cached = COALESCE(gen_ai.usage.cache_read.input_tokens, 0),
+       cost_usd = COALESCE(claude_code.events.cost_usd,
+         ((gen_ai.usage.input_tokens - cached) * input_usd_per_mtok
+          + cached * cached_input_usd_per_mtok
+          + gen_ai.usage.output_tokens * output_usd_per_mtok) / 1000000)
+| STATS spend_usd = SUM(cost_usd),
+        deploys = COUNT(*) WHERE is_deploy BY repo
+| WHERE repo IS NOT NULL
+| EVAL usd_per_deploy = ROUND(spend_usd / deploys, 2), spend_usd = ROUND(spend_usd, 2)
+| KEEP repo, spend_usd, deploys, usd_per_deploy
+| SORT usd_per_deploy DESC

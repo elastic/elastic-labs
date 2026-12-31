@@ -1,0 +1,110 @@
+# EDOT Collector 9.6.0: receives Codex and Gemini CLI telemetry and maps it onto the
+# OpenTelemetry GenAI conventions so it lands beside the Claude Code integration data.
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+      http:
+        endpoint: 0.0.0.0:4318
+
+processors:
+  # Drop records without an event name, Gemini's api_request (it repeats the whole
+  # conversation on every call) and its inference details log (a copy of api_response).
+  filter/agent_noise:
+    error_mode: ignore
+    logs:
+      log_record:
+        - attributes["event.name"] == nil
+        - attributes["event.name"] == "gemini_cli.api_request"
+        - attributes["event.name"] == "gen_ai.client.inference.operation.details"
+
+  transform/codex:
+    error_mode: ignore
+    log_statements:
+      - context: log
+        conditions:
+          - IsMatch(resource.attributes["service.name"], "^codex")
+        statements:
+          - set(resource.attributes["data_stream.dataset"], "codex")
+          - set(attributes["gen_ai.agent.name"], "codex")
+          - set(attributes["gen_ai.provider.name"], "openai")
+          - set(attributes["gen_ai.request.model"], attributes["model"]) where attributes["model"] != nil
+          - set(attributes["user.email"], resource.attributes["user.email"]) where attributes["user.email"] == nil and resource.attributes["user.email"] != nil
+          # One model response = one codex.sse_event with event.kind response.completed.
+          # Codex sends counts as strings; input already includes cached tokens.
+          - set(attributes["gen_ai.operation.name"], "chat") where attributes["event.kind"] == "response.completed"
+          - set(attributes["gen_ai.usage.input_tokens"], Int(attributes["input_token_count"])) where attributes["event.kind"] == "response.completed"
+          - set(attributes["gen_ai.usage.output_tokens"], Int(attributes["output_token_count"])) where attributes["event.kind"] == "response.completed"
+          - set(attributes["gen_ai.usage.cache_read.input_tokens"], Int(attributes["cached_token_count"])) where attributes["event.kind"] == "response.completed"
+          - set(attributes["gen_ai.usage.cache_write.input_tokens"], Int(attributes["cache_write_token_count"])) where attributes["event.kind"] == "response.completed"
+          - set(attributes["gen_ai.usage.reasoning.output_tokens"], Int(attributes["reasoning_token_count"])) where attributes["event.kind"] == "response.completed"
+          # Commits: Codex has no commit signal, but the git output is in the tool result.
+          # Code mode logs each command twice; only the inner exec_command result counts.
+          - merge_maps(attributes, ExtractPatterns(attributes["output"], "\\[[^\\]\\s]+ (?P<sha>[0-9a-f]{7,40})\\]"), "insert") where attributes["event.name"] == "codex.tool_result" and attributes["tool_name"] == "exec_command" and IsMatch(attributes["arguments"], "git commit")
+          - set(attributes["vcs.ref.head.revision"], attributes["sha"]) where attributes["sha"] != nil
+          - delete_key(attributes, "sha")
+          # Keep the command, drop its output (it can contain file contents or tokens).
+          - delete_key(attributes, "output") where attributes["event.name"] == "codex.tool_result"
+
+  transform/gemini:
+    error_mode: ignore
+    log_statements:
+      - context: log
+        conditions:
+          - resource.attributes["service.name"] == "gemini-cli"
+        statements:
+          - set(resource.attributes["data_stream.dataset"], "gemini_cli")
+          - set(attributes["gen_ai.agent.name"], "gemini-cli")
+          # Generic Google value; the conventions also define gcp.gemini (API key) and gcp.vertex_ai (Vertex AI).
+          - set(attributes["gen_ai.provider.name"], "gcp.gen_ai")
+          - set(attributes["gen_ai.request.model"], attributes["model"]) where attributes["model"] != nil
+          # Gemini sends no user.email with an API key: take it from the resource.
+          - set(attributes["user.email"], resource.attributes["user.email"]) where attributes["user.email"] == nil and resource.attributes["user.email"] != nil
+          # Gemini reports thinking tokens apart from output; the convention counts them as output.
+          - set(attributes["gen_ai.operation.name"], "generate_content") where attributes["event.name"] == "gemini_cli.api_response"
+          - set(attributes["gen_ai.usage.input_tokens"], Int(attributes["input_token_count"])) where attributes["event.name"] == "gemini_cli.api_response"
+          - set(attributes["gen_ai.usage.output_tokens"], Int(attributes["output_token_count"]) + Int(attributes["thoughts_token_count"])) where attributes["event.name"] == "gemini_cli.api_response"
+          - set(attributes["gen_ai.usage.cache_read.input_tokens"], Int(attributes["cached_content_token_count"])) where attributes["event.name"] == "gemini_cli.api_response"
+          - set(attributes["gen_ai.usage.reasoning.output_tokens"], Int(attributes["thoughts_token_count"])) where attributes["event.name"] == "gemini_cli.api_response"
+          # Commits: the shell command is logged (no output, so no SHA).
+          - set(attributes["coding_agent.commit"], true) where attributes["event.name"] == "gemini_cli.tool_call" and attributes["function_name"] == "run_shell_command" and attributes["success"] == true and IsMatch(attributes["function_args"], "\"command\":\\s*\"[^\"]*git commit")
+          # Prompts, responses and tool arguments stay on the laptop.
+          - delete_key(attributes, "prompt")
+          - delete_key(attributes, "response_text")
+          - delete_key(attributes, "function_args")
+          - delete_key(resource.attributes, "process.command_args")
+
+  # Gemini exports cumulative metrics; Claude Code and Codex export delta.
+  cumulative_to_delta/gemini:
+    include:
+      match_type: regexp
+      metrics:
+        - "^gemini_cli\\..*"
+        - "^gen_ai\\..*"
+
+  transform/metrics_route:
+    error_mode: ignore
+    metric_statements:
+      - context: resource
+        statements:
+          - set(attributes["data_stream.dataset"], "codex") where IsMatch(attributes["service.name"], "^codex")
+          - set(attributes["data_stream.dataset"], "gemini_cli") where attributes["service.name"] == "gemini-cli"
+          - delete_key(attributes, "process.command_args")
+
+exporters:
+  otlp_http/elastic:
+    endpoint: ${env:ELASTIC_OTLP_ENDPOINT}
+    headers:
+      Authorization: ApiKey ${env:ELASTIC_API_KEY}
+
+service:
+  pipelines:
+    logs:
+      receivers: [otlp]
+      processors: [filter/agent_noise, transform/codex, transform/gemini]
+      exporters: [otlp_http/elastic]
+    metrics:
+      receivers: [otlp]
+      processors: [cumulative_to_delta/gemini, transform/metrics_route]
+      exporters: [otlp_http/elastic]
