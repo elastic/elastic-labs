@@ -1,0 +1,16 @@
+{
+  "template": {
+    "mappings": {
+      "properties": {
+        "vcs": {
+          "properties": {
+            "repository": { "properties": { "name": { "type": "keyword" }, "url": { "properties": { "full": { "type": "keyword" } } } } },
+            "owner": { "properties": { "name": { "type": "keyword" } } },
+            "provider": { "properties": { "name": { "type": "keyword" } } },
+            "ref": { "properties": { "head": { "properties": { "name": { "type": "keyword" }, "revision": { "type": "keyword" }, "type": { "type": "keyword" } } } } }
+          }
+        }
+      }
+    }
+  }
+}

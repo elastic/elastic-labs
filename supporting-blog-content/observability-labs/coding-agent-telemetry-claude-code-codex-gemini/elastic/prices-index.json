@@ -1,0 +1,12 @@
+{
+  "settings": { "index.mode": "lookup" },
+  "mappings": {
+    "properties": {
+      "gen_ai.request.model": { "type": "keyword" },
+      "input_usd_per_mtok": { "type": "double" },
+      "cached_input_usd_per_mtok": { "type": "double" },
+      "output_usd_per_mtok": { "type": "double" },
+      "note": { "type": "keyword" }
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "telemetry": {
+    "enabled": true,
+    "otlpEndpoint": "http://edot:4317"
+  }
+}

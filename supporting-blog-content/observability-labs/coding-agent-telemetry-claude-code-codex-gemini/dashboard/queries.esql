@@ -1,0 +1,127 @@
+// Agent spend (USD)
+FROM logs-claude_code.events.otel-*, logs-codex.otel-*, logs-gemini_cli.otel-*
+| WHERE gen_ai.usage.output_tokens IS NOT NULL
+| LOOKUP JOIN coding-agent-prices ON gen_ai.request.model
+| EVAL agent = COALESCE(gen_ai.agent.name, service.name),
+       cached = COALESCE(gen_ai.usage.cache_read.input_tokens, 0),
+       cost_usd = COALESCE(claude_code.events.cost_usd,
+         ((gen_ai.usage.input_tokens - cached) * input_usd_per_mtok
+          + cached * cached_input_usd_per_mtok
+          + gen_ai.usage.output_tokens * output_usd_per_mtok) / 1000000)
+| STATS `Agent spend (USD)` = ROUND(SUM(cost_usd), 2)
+
+// Agent spend per production deploy (USD)
+FROM logs-claude_code.events.otel-*, logs-codex.otel-*, logs-gemini_cli.otel-*, traces-generic.otel-codingagents
+| EVAL is_deploy = COALESCE(cicd.pipeline.task.type == "deploy" AND deployment.environment.name == "production"
+         AND cicd.pipeline.task.run.result == "success", false),
+       repo = COALESCE(vcs.repository.name, MV_LAST(SPLIT(service.namespace, "/")))
+| WHERE gen_ai.usage.output_tokens IS NOT NULL OR is_deploy
+| LOOKUP JOIN coding-agent-prices ON gen_ai.request.model
+| EVAL cached = COALESCE(gen_ai.usage.cache_read.input_tokens, 0),
+       cost_usd = COALESCE(claude_code.events.cost_usd,
+         ((gen_ai.usage.input_tokens - cached) * input_usd_per_mtok
+          + cached * cached_input_usd_per_mtok
+          + gen_ai.usage.output_tokens * output_usd_per_mtok) / 1000000)
+| STATS spend_usd = SUM(cost_usd),
+        deploys = COUNT(*) WHERE is_deploy BY repo
+| WHERE repo IS NOT NULL
+| STATS s = SUM(spend_usd), d = SUM(deploys)
+| EVAL `Agent spend per production deploy (USD)` = ROUND(s / d, 2)
+| KEEP `Agent spend per production deploy (USD)`
+
+// Agent commits
+FROM logs-claude_code.events.otel-*, logs-codex.otel-*, logs-gemini_cli.otel-*
+| EVAL is_commit = vcs.ref.head.revision IS NOT NULL OR coding_agent.commit == true,
+       agent = COALESCE(gen_ai.agent.name, service.name)
+| WHERE is_commit
+| STATS `Agent commits` = COUNT(*)
+
+// Agent commits in production
+FROM logs-claude_code.events.otel-*, logs-codex.otel-*, traces-generic.otel-codingagents
+| EVAL is_deploy = COALESCE(cicd.pipeline.task.type == "deploy" AND deployment.environment.name == "production"
+         AND cicd.pipeline.task.run.result == "success", false),
+       short_sha = SUBSTRING(COALESCE(vcs.ref.head.revision, service.version), 1, 7)
+| WHERE vcs.ref.head.revision IS NOT NULL OR is_deploy
+| STATS agent = MAX(COALESCE(gen_ai.agent.name, service.name)) WHERE NOT is_deploy,
+        deploys = COUNT(*) WHERE is_deploy BY short_sha
+| WHERE agent IS NOT NULL
+| STATS `Agent commits in production` = COUNT(*) WHERE deploys > 0
+
+// Daily spend by agent (USD)
+FROM logs-claude_code.events.otel-*, logs-codex.otel-*, logs-gemini_cli.otel-*
+| WHERE gen_ai.usage.output_tokens IS NOT NULL
+| LOOKUP JOIN coding-agent-prices ON gen_ai.request.model
+| EVAL agent = COALESCE(gen_ai.agent.name, service.name),
+       cached = COALESCE(gen_ai.usage.cache_read.input_tokens, 0),
+       cost_usd = COALESCE(claude_code.events.cost_usd,
+         ((gen_ai.usage.input_tokens - cached) * input_usd_per_mtok
+          + cached * cached_input_usd_per_mtok
+          + gen_ai.usage.output_tokens * output_usd_per_mtok) / 1000000)
+| STATS `Spend (USD)` = SUM(cost_usd) BY `Day` = BUCKET(@timestamp, 30, ?_tstart, ?_tend), `Agent` = agent
+| SORT `Day`
+
+// Tokens by type (millions)
+FROM logs-claude_code.events.otel-*, logs-codex.otel-*, logs-gemini_cli.otel-*
+| WHERE gen_ai.usage.output_tokens IS NOT NULL
+| LOOKUP JOIN coding-agent-prices ON gen_ai.request.model
+| EVAL agent = COALESCE(gen_ai.agent.name, service.name),
+       cached = COALESCE(gen_ai.usage.cache_read.input_tokens, 0),
+       cost_usd = COALESCE(claude_code.events.cost_usd,
+         ((gen_ai.usage.input_tokens - cached) * input_usd_per_mtok
+          + cached * cached_input_usd_per_mtok
+          + gen_ai.usage.output_tokens * output_usd_per_mtok) / 1000000)
+| EVAL cache_write = COALESCE(gen_ai.usage.cache_write.input_tokens, gen_ai.usage.cache_creation.input_tokens, 0)
+| STATS `Uncached input` = ROUND(SUM(gen_ai.usage.input_tokens - cached - cache_write) / 1000000.0, 1),
+        `Cache read` = ROUND(SUM(cached) / 1000000.0, 1),
+        `Cache write` = ROUND(SUM(cache_write) / 1000000.0, 1),
+        `Output` = ROUND(SUM(gen_ai.usage.output_tokens) / 1000000.0, 1) BY `Agent` = agent
+
+// Spend by developer and agent (USD)
+FROM logs-claude_code.events.otel-*, logs-codex.otel-*, logs-gemini_cli.otel-*
+| WHERE gen_ai.usage.output_tokens IS NOT NULL
+| LOOKUP JOIN coding-agent-prices ON gen_ai.request.model
+| EVAL agent = COALESCE(gen_ai.agent.name, service.name),
+       cached = COALESCE(gen_ai.usage.cache_read.input_tokens, 0),
+       cost_usd = COALESCE(claude_code.events.cost_usd,
+         ((gen_ai.usage.input_tokens - cached) * input_usd_per_mtok
+          + cached * cached_input_usd_per_mtok
+          + gen_ai.usage.output_tokens * output_usd_per_mtok) / 1000000)
+| STATS `Spend (USD)` = ROUND(SUM(cost_usd), 2) BY `Developer` = user.email, `Agent` = agent
+| SORT `Developer`
+
+// Agent spend per production deploy by repository (USD)
+FROM logs-claude_code.events.otel-*, logs-codex.otel-*, logs-gemini_cli.otel-*, traces-generic.otel-codingagents
+| EVAL is_deploy = COALESCE(cicd.pipeline.task.type == "deploy" AND deployment.environment.name == "production"
+         AND cicd.pipeline.task.run.result == "success", false),
+       repo = COALESCE(vcs.repository.name, MV_LAST(SPLIT(service.namespace, "/")))
+| WHERE gen_ai.usage.output_tokens IS NOT NULL OR is_deploy
+| LOOKUP JOIN coding-agent-prices ON gen_ai.request.model
+| EVAL cached = COALESCE(gen_ai.usage.cache_read.input_tokens, 0),
+       cost_usd = COALESCE(claude_code.events.cost_usd,
+         ((gen_ai.usage.input_tokens - cached) * input_usd_per_mtok
+          + cached * cached_input_usd_per_mtok
+          + gen_ai.usage.output_tokens * output_usd_per_mtok) / 1000000)
+| STATS spend_usd = SUM(cost_usd),
+        deploys = COUNT(*) WHERE is_deploy BY repo
+| WHERE repo IS NOT NULL
+| EVAL `USD per deploy` = ROUND(spend_usd / deploys, 2)
+| KEEP repo, `USD per deploy` | RENAME repo AS `Repository` | SORT `Repository`
+
+// Commits made by each agent
+FROM logs-claude_code.events.otel-*, logs-codex.otel-*, logs-gemini_cli.otel-*
+| EVAL is_commit = vcs.ref.head.revision IS NOT NULL OR coding_agent.commit == true,
+       agent = COALESCE(gen_ai.agent.name, service.name)
+| WHERE is_commit
+| STATS `Commits` = COUNT(*) BY `Day` = BUCKET(@timestamp, 30, ?_tstart, ?_tend), `Agent` = agent
+| SORT `Day`
+
+// Agent commits that reached production
+FROM logs-claude_code.events.otel-*, logs-codex.otel-*, traces-generic.otel-codingagents
+| EVAL is_deploy = COALESCE(cicd.pipeline.task.type == "deploy" AND deployment.environment.name == "production"
+         AND cicd.pipeline.task.run.result == "success", false),
+       short_sha = SUBSTRING(COALESCE(vcs.ref.head.revision, service.version), 1, 7)
+| WHERE vcs.ref.head.revision IS NOT NULL OR is_deploy
+| STATS agent = MAX(COALESCE(gen_ai.agent.name, service.name)) WHERE NOT is_deploy,
+        deploys = COUNT(*) WHERE is_deploy BY short_sha
+| WHERE agent IS NOT NULL
+| STATS `Committed` = COUNT(*), `Deployed` = COUNT(*) WHERE deploys > 0 BY `Agent` = agent

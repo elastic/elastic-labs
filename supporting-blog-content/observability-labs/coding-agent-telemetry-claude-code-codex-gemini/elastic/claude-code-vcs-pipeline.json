@@ -1,0 +1,6 @@
+{
+  "description": "Keep Claude Code's vcs.* attributes queryable (the integration nests them under claude_code.events)",
+  "processors": [
+    { "rename": { "field": "claude_code.events.vcs", "target_field": "vcs", "ignore_missing": true } }
+  ]
+}

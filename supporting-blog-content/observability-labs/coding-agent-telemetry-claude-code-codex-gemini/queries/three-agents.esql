@@ -1,0 +1,8 @@
+FROM logs-claude_code.events.otel-*, logs-codex.otel-*, logs-gemini_cli.otel-*
+| WHERE gen_ai.usage.output_tokens IS NOT NULL
+| STATS requests = COUNT(*),
+        input = SUM(gen_ai.usage.input_tokens),
+        cache_read = SUM(gen_ai.usage.cache_read.input_tokens),
+        output = SUM(gen_ai.usage.output_tokens)
+    BY agent = COALESCE(gen_ai.agent.name, service.name),
+       gen_ai.provider.name, gen_ai.request.model, vcs.repository.name

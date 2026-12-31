@@ -1,0 +1,2119 @@
+{
+ "claude": {
+  "user_prompt": {
+   "resource": {
+    "attributes": [
+     {
+      "key": "host.arch",
+      "value": {
+       "stringValue": "arm64"
+      }
+     },
+     {
+      "key": "os.type",
+      "value": {
+       "stringValue": "linux"
+      }
+     },
+     {
+      "key": "os.version",
+      "value": {
+       "stringValue": "7.0.14-linuxkit"
+      }
+     },
+     {
+      "key": "service.name",
+      "value": {
+       "stringValue": "claude-code"
+      }
+     },
+     {
+      "key": "service.version",
+      "value": {
+       "stringValue": "2.1.346"
+      }
+     }
+    ]
+   },
+   "scope": {
+    "name": "com.anthropic.claude_code.events",
+    "version": "2.1.346"
+   },
+   "record": {
+    "timeUnixNano": "1797194774419000000",
+    "observedTimeUnixNano": "1797194774419000000",
+    "body": {
+     "stringValue": "claude_code.user_prompt"
+    },
+    "attributes": [
+     {
+      "key": "user.id",
+      "value": {
+       "stringValue": "0000000000000000000000000000000000000000000000000000000000000000"
+      }
+     },
+     {
+      "key": "session.id",
+      "value": {
+       "stringValue": "00000000-0000-4000-8000-000000000007"
+      }
+     },
+     {
+      "key": "vcs.repository.url.full",
+      "value": {
+       "stringValue": "https://github.com/example-org/payments-api"
+      }
+     },
+     {
+      "key": "vcs.owner.name",
+      "value": {
+       "stringValue": "example-org"
+      }
+     },
+     {
+      "key": "vcs.repository.name",
+      "value": {
+       "stringValue": "payments-api"
+      }
+     },
+     {
+      "key": "vcs.provider.name",
+      "value": {
+       "stringValue": "github"
+      }
+     },
+     {
+      "key": "organization.id",
+      "value": {
+       "stringValue": "00000000-0000-4000-8000-000000000001"
+      }
+     },
+     {
+      "key": "user.email",
+      "value": {
+       "stringValue": "dev@example.com"
+      }
+     },
+     {
+      "key": "user.account_uuid",
+      "value": {
+       "stringValue": "00000000-0000-4000-8000-000000000002"
+      }
+     },
+     {
+      "key": "user.account_id",
+      "value": {
+       "stringValue": "user_000000000000000000000000"
+      }
+     },
+     {
+      "key": "anthropic.provider",
+      "value": {
+       "stringValue": "firstParty"
+      }
+     },
+     {
+      "key": "anthropic.custom_base_url",
+      "value": {
+       "boolValue": false
+      }
+     },
+     {
+      "key": "anthropic.plan",
+      "value": {
+       "stringValue": "max"
+      }
+     },
+     {
+      "key": "terminal.type",
+      "value": {
+       "stringValue": "non-interactive"
+      }
+     },
+     {
+      "key": "event.name",
+      "value": {
+       "stringValue": "user_prompt"
+      }
+     },
+     {
+      "key": "event.timestamp",
+      "value": {
+       "stringValue": "2026-12-13T20:46:14.419Z"
+      }
+     },
+     {
+      "key": "event.sequence",
+      "value": {
+       "intValue": "7"
+      }
+     },
+     {
+      "key": "prompt.id",
+      "value": {
+       "stringValue": "00000000-0000-4000-8000-000000000006"
+      }
+     },
+     {
+      "key": "prompt_length",
+      "value": {
+       "stringValue": "275"
+      }
+     },
+     {
+      "key": "prompt",
+      "value": {
+       "stringValue": "<REDACTED>"
+      }
+     },
+     {
+      "key": "prompt_text",
+      "value": {
+       "stringValue": "<REDACTED>"
+      }
+     },
+     {
+      "key": "message.uuid",
+      "value": {
+       "stringValue": "00000000-0000-4000-8000-000000000005"
+      }
+     }
+    ],
+    "flags": 1,
+    "traceId": "0eb607c74ab3012f7532cff7ea12c381",
+    "spanId": "f6cf1fac28862061"
+   }
+  },
+  "api_request": {
+   "resource": {
+    "attributes": [
+     {
+      "key": "host.arch",
+      "value": {
+       "stringValue": "arm64"
+      }
+     },
+     {
+      "key": "os.type",
+      "value": {
+       "stringValue": "linux"
+      }
+     },
+     {
+      "key": "os.version",
+      "value": {
+       "stringValue": "7.0.14-linuxkit"
+      }
+     },
+     {
+      "key": "service.name",
+      "value": {
+       "stringValue": "claude-code"
+      }
+     },
+     {
+      "key": "service.version",
+      "value": {
+       "stringValue": "2.1.346"
+      }
+     }
+    ]
+   },
+   "scope": {
+    "name": "com.anthropic.claude_code.events",
+    "version": "2.1.346"
+   },
+   "record": {
+    "timeUnixNano": "1797194776410000000",
+    "observedTimeUnixNano": "1797194776410000000",
+    "body": {
+     "stringValue": "claude_code.api_request"
+    },
+    "attributes": [
+     {
+      "key": "user.id",
+      "value": {
+       "stringValue": "0000000000000000000000000000000000000000000000000000000000000000"
+      }
+     },
+     {
+      "key": "session.id",
+      "value": {
+       "stringValue": "00000000-0000-4000-8000-000000000007"
+      }
+     },
+     {
+      "key": "vcs.repository.url.full",
+      "value": {
+       "stringValue": "https://github.com/example-org/payments-api"
+      }
+     },
+     {
+      "key": "vcs.owner.name",
+      "value": {
+       "stringValue": "example-org"
+      }
+     },
+     {
+      "key": "vcs.repository.name",
+      "value": {
+       "stringValue": "payments-api"
+      }
+     },
+     {
+      "key": "vcs.provider.name",
+      "value": {
+       "stringValue": "github"
+      }
+     },
+     {
+      "key": "organization.id",
+      "value": {
+       "stringValue": "00000000-0000-4000-8000-000000000001"
+      }
+     },
+     {
+      "key": "user.email",
+      "value": {
+       "stringValue": "dev@example.com"
+      }
+     },
+     {
+      "key": "user.account_uuid",
+      "value": {
+       "stringValue": "00000000-0000-4000-8000-000000000002"
+      }
+     },
+     {
+      "key": "user.account_id",
+      "value": {
+       "stringValue": "user_000000000000000000000000"
+      }
+     },
+     {
+      "key": "anthropic.provider",
+      "value": {
+       "stringValue": "firstParty"
+      }
+     },
+     {
+      "key": "anthropic.custom_base_url",
+      "value": {
+       "boolValue": false
+      }
+     },
+     {
+      "key": "anthropic.plan",
+      "value": {
+       "stringValue": "max"
+      }
+     },
+     {
+      "key": "terminal.type",
+      "value": {
+       "stringValue": "non-interactive"
+      }
+     },
+     {
+      "key": "event.name",
+      "value": {
+       "stringValue": "api_request"
+      }
+     },
+     {
+      "key": "event.timestamp",
+      "value": {
+       "stringValue": "2026-12-13T20:46:16.410Z"
+      }
+     },
+     {
+      "key": "event.sequence",
+      "value": {
+       "intValue": "20"
+      }
+     },
+     {
+      "key": "prompt.id",
+      "value": {
+       "stringValue": "00000000-0000-4000-8000-000000000006"
+      }
+     },
+     {
+      "key": "model",
+      "value": {
+       "stringValue": "claude-opus-5-5"
+      }
+     },
+     {
+      "key": "input_tokens",
+      "value": {
+       "intValue": "2"
+      }
+     },
+     {
+      "key": "output_tokens",
+      "value": {
+       "intValue": "113"
+      }
+     },
+     {
+      "key": "cache_read_tokens",
+      "value": {
+       "intValue": "11926"
+      }
+     },
+     {
+      "key": "cache_creation_tokens",
+      "value": {
+       "intValue": "10304"
+      }
+     },
+     {
+      "key": "cache_creation_5m_tokens",
+      "value": {
+       "intValue": "0"
+      }
+     },
+     {
+      "key": "cache_creation_1h_tokens",
+      "value": {
+       "intValue": "10304"
+      }
+     },
+     {
+      "key": "cost_usd",
+      "value": {
+       "doubleValue": 0.0870852
+      }
+     },
+     {
+      "key": "cost_usd_micros",
+      "value": {
+       "intValue": "87085"
+      }
+     },
+     {
+      "key": "duration_ms",
+      "value": {
+       "intValue": "1953"
+      }
+     },
+     {
+      "key": "ttft_ms",
+      "value": {
+       "intValue": "1295"
+      }
+     },
+     {
+      "key": "request_id",
+      "value": {
+       "stringValue": "req_000000000000000000000001"
+      }
+     },
+     {
+      "key": "client_request_id",
+      "value": {
+       "stringValue": "00000000-0000-4000-8000-000000000004"
+      }
+     },
+     {
+      "key": "context_window_size",
+      "value": {
+       "intValue": "1000000"
+      }
+     },
+     {
+      "key": "speed",
+      "value": {
+       "stringValue": "normal"
+      }
+     },
+     {
+      "key": "query_source",
+      "value": {
+       "stringValue": "sdk"
+      }
+     },
+     {
+      "key": "effort",
+      "value": {
+       "stringValue": "medium"
+      }
+     },
+     {
+      "key": "cache_outcome",
+      "value": {
+       "stringValue": "cold"
+      }
+     },
+     {
+      "key": "cache_ttl",
+      "value": {
+       "stringValue": "1h"
+      }
+     },
+     {
+      "key": "canonical_model",
+      "value": {
+       "stringValue": "claude-opus-5-5"
+      }
+     }
+    ],
+    "flags": 1,
+    "traceId": "0eb607c74ab3012f7532cff7ea12c381",
+    "spanId": "f6cf1fac28862061"
+   }
+  },
+  "tool_result": {
+   "resource": {
+    "attributes": [
+     {
+      "key": "host.arch",
+      "value": {
+       "stringValue": "arm64"
+      }
+     },
+     {
+      "key": "os.type",
+      "value": {
+       "stringValue": "linux"
+      }
+     },
+     {
+      "key": "os.version",
+      "value": {
+       "stringValue": "7.0.14-linuxkit"
+      }
+     },
+     {
+      "key": "service.name",
+      "value": {
+       "stringValue": "claude-code"
+      }
+     },
+     {
+      "key": "service.version",
+      "value": {
+       "stringValue": "2.1.346"
+      }
+     }
+    ]
+   },
+   "scope": {
+    "name": "com.anthropic.claude_code.events",
+    "version": "2.1.346"
+   },
+   "record": {
+    "timeUnixNano": "1797194782380000000",
+    "observedTimeUnixNano": "1797194782380000000",
+    "body": {
+     "stringValue": "claude_code.tool_result"
+    },
+    "attributes": [
+     {
+      "key": "user.id",
+      "value": {
+       "stringValue": "0000000000000000000000000000000000000000000000000000000000000000"
+      }
+     },
+     {
+      "key": "session.id",
+      "value": {
+       "stringValue": "00000000-0000-4000-8000-000000000007"
+      }
+     },
+     {
+      "key": "vcs.repository.url.full",
+      "value": {
+       "stringValue": "https://github.com/example-org/payments-api"
+      }
+     },
+     {
+      "key": "vcs.owner.name",
+      "value": {
+       "stringValue": "example-org"
+      }
+     },
+     {
+      "key": "vcs.repository.name",
+      "value": {
+       "stringValue": "payments-api"
+      }
+     },
+     {
+      "key": "vcs.provider.name",
+      "value": {
+       "stringValue": "github"
+      }
+     },
+     {
+      "key": "organization.id",
+      "value": {
+       "stringValue": "00000000-0000-4000-8000-000000000001"
+      }
+     },
+     {
+      "key": "user.email",
+      "value": {
+       "stringValue": "dev@example.com"
+      }
+     },
+     {
+      "key": "user.account_uuid",
+      "value": {
+       "stringValue": "00000000-0000-4000-8000-000000000002"
+      }
+     },
+     {
+      "key": "user.account_id",
+      "value": {
+       "stringValue": "user_000000000000000000000000"
+      }
+     },
+     {
+      "key": "anthropic.provider",
+      "value": {
+       "stringValue": "firstParty"
+      }
+     },
+     {
+      "key": "anthropic.custom_base_url",
+      "value": {
+       "boolValue": false
+      }
+     },
+     {
+      "key": "anthropic.plan",
+      "value": {
+       "stringValue": "max"
+      }
+     },
+     {
+      "key": "terminal.type",
+      "value": {
+       "stringValue": "non-interactive"
+      }
+     },
+     {
+      "key": "event.name",
+      "value": {
+       "stringValue": "tool_result"
+      }
+     },
+     {
+      "key": "event.timestamp",
+      "value": {
+       "stringValue": "2026-12-13T20:46:22.380Z"
+      }
+     },
+     {
+      "key": "event.sequence",
+      "value": {
+       "intValue": "28"
+      }
+     },
+     {
+      "key": "prompt.id",
+      "value": {
+       "stringValue": "00000000-0000-4000-8000-000000000006"
+      }
+     },
+     {
+      "key": "tool_name",
+      "value": {
+       "stringValue": "Bash"
+      }
+     },
+     {
+      "key": "tool_use_id",
+      "value": {
+       "stringValue": "toolu_000000000000000000000001"
+      }
+     },
+     {
+      "key": "success",
+      "value": {
+       "stringValue": "true"
+      }
+     },
+     {
+      "key": "duration_ms",
+      "value": {
+       "stringValue": "17"
+      }
+     },
+     {
+      "key": "tool_parameters",
+      "value": {
+       "stringValue": "{\"bash_command\":\"git\",\"full_command\":\"git add utils.py test_utils.py && git commit -q -m \\\"feat: add slugify\\\" && git log --oneline -1\",\"description\":\"Commit the slugify change\",\"git_commit_id\":\"10a29fde7d1dd69ce1dc2098a11c70ce7b8e2490\",\"git_branch\":\"main\"}"
+      }
+     },
+     {
+      "key": "tool_input",
+      "value": {
+       "stringValue": "{\"command\":\"git add utils.py test_utils.py && git commit -q -m \\\"feat: add slugify\\\" && git log --oneline -1\",\"description\":\"Commit the slugify change\"}"
+      }
+     },
+     {
+      "key": "tool_input_size_bytes",
+      "value": {
+       "stringValue": "211"
+      }
+     },
+     {
+      "key": "tool_result_size_bytes",
+      "value": {
+       "stringValue": "25"
+      }
+     },
+     {
+      "key": "vcs.ref.head.revision",
+      "value": {
+       "stringValue": "10a29fde7d1dd69ce1dc2098a11c70ce7b8e2490"
+      }
+     },
+     {
+      "key": "vcs.ref.head.name",
+      "value": {
+       "stringValue": "main"
+      }
+     },
+     {
+      "key": "vcs.ref.head.type",
+      "value": {
+       "stringValue": "branch"
+      }
+     },
+     {
+      "key": "request_id",
+      "value": {
+       "stringValue": "req_000000000000000000000002"
+      }
+     }
+    ],
+    "flags": 1,
+    "traceId": "0eb607c74ab3012f7532cff7ea12c381",
+    "spanId": "f6cf1fac28862061"
+   }
+  }
+ },
+ "codex": {
+  "codex.conversation_starts": {
+   "resource": {
+    "attributes": [
+     {
+      "key": "service.version",
+      "value": {
+       "stringValue": "0.177.4"
+      }
+     },
+     {
+      "key": "host.name",
+      "value": {
+       "stringValue": "coding-agents"
+      }
+     },
+     {
+      "key": "telemetry.sdk.language",
+      "value": {
+       "stringValue": "rust"
+      }
+     },
+     {
+      "key": "telemetry.sdk.name",
+      "value": {
+       "stringValue": "opentelemetry"
+      }
+     },
+     {
+      "key": "telemetry.sdk.version",
+      "value": {
+       "stringValue": "0.31.0"
+      }
+     },
+     {
+      "key": "vcs.repository.name",
+      "value": {
+       "stringValue": "payments-api"
+      }
+     },
+     {
+      "key": "env",
+      "value": {
+       "stringValue": "dev"
+      }
+     },
+     {
+      "key": "service.name",
+      "value": {
+       "stringValue": "codex_exec"
+      }
+     }
+    ]
+   },
+   "scope": {
+    "name": "codex_otel.log_only"
+   },
+   "record": {
+    "observedTimeUnixNano": "1797194821800123629",
+    "severityNumber": 9,
+    "severityText": "INFO",
+    "body": {},
+    "attributes": [
+     {
+      "key": "event.name",
+      "value": {
+       "stringValue": "codex.conversation_starts"
+      }
+     },
+     {
+      "key": "config.legacy_multi_agent_disabled_sources",
+      "value": {
+       "stringValue": "none"
+      }
+     },
+     {
+      "key": "provider_name",
+      "value": {
+       "stringValue": "OpenAI"
+      }
+     },
+     {
+      "key": "auth.env_openai_api_key_present",
+      "value": {
+       "boolValue": false
+      }
+     },
+     {
+      "key": "auth.env_codex_api_key_present",
+      "value": {
+       "boolValue": false
+      }
+     },
+     {
+      "key": "auth.env_codex_api_key_enabled",
+      "value": {
+       "boolValue": true
+      }
+     },
+     {
+      "key": "auth.env_refresh_token_url_override_present",
+      "value": {
+       "boolValue": false
+      }
+     },
+     {
+      "key": "reasoning_summary",
+      "value": {
+       "stringValue": "auto"
+      }
+     },
+     {
+      "key": "approval_policy",
+      "value": {
+       "stringValue": "never"
+      }
+     },
+     {
+      "key": "sandbox_policy",
+      "value": {
+       "stringValue": "danger-full-access"
+      }
+     },
+     {
+      "key": "mcp_servers",
+      "value": {
+       "stringValue": "codex_apps"
+      }
+     },
+     {
+      "key": "event.timestamp",
+      "value": {
+       "stringValue": "2026-12-13T20:47:01.800Z"
+      }
+     },
+     {
+      "key": "conversation.id",
+      "value": {
+       "stringValue": "00000000-0000-4000-8000-000000000009"
+      }
+     },
+     {
+      "key": "app.version",
+      "value": {
+       "stringValue": "0.177.4"
+      }
+     },
+     {
+      "key": "auth_mode",
+      "value": {
+       "stringValue": "Chatgpt"
+      }
+     },
+     {
+      "key": "originator",
+      "value": {
+       "stringValue": "codex_exec"
+      }
+     },
+     {
+      "key": "user.account_id",
+      "value": {
+       "stringValue": "00000000-0000-4000-8000-000000000003"
+      }
+     },
+     {
+      "key": "user.email",
+      "value": {
+       "stringValue": "dev@example.com"
+      }
+     },
+     {
+      "key": "terminal.type",
+      "value": {
+       "stringValue": "unknown"
+      }
+     },
+     {
+      "key": "model",
+      "value": {
+       "stringValue": "gpt-6-luna"
+      }
+     },
+     {
+      "key": "slug",
+      "value": {
+       "stringValue": "gpt-6-luna"
+      }
+     }
+    ],
+    "flags": 1,
+    "traceId": "13287f43b420304f0bd15e73a9be5415",
+    "spanId": "abf23276a24701de",
+    "eventName": "event otel/src/events/session_telemetry.rs:763"
+   }
+  },
+  "codex.user_prompt": {
+   "resource": {
+    "attributes": [
+     {
+      "key": "service.version",
+      "value": {
+       "stringValue": "0.177.4"
+      }
+     },
+     {
+      "key": "host.name",
+      "value": {
+       "stringValue": "coding-agents"
+      }
+     },
+     {
+      "key": "telemetry.sdk.language",
+      "value": {
+       "stringValue": "rust"
+      }
+     },
+     {
+      "key": "telemetry.sdk.name",
+      "value": {
+       "stringValue": "opentelemetry"
+      }
+     },
+     {
+      "key": "telemetry.sdk.version",
+      "value": {
+       "stringValue": "0.31.0"
+      }
+     },
+     {
+      "key": "vcs.repository.name",
+      "value": {
+       "stringValue": "payments-api"
+      }
+     },
+     {
+      "key": "env",
+      "value": {
+       "stringValue": "dev"
+      }
+     },
+     {
+      "key": "service.name",
+      "value": {
+       "stringValue": "codex_exec"
+      }
+     }
+    ]
+   },
+   "scope": {
+    "name": "codex_otel.log_only"
+   },
+   "record": {
+    "observedTimeUnixNano": "1797194822795444671",
+    "severityNumber": 9,
+    "severityText": "INFO",
+    "body": {},
+    "attributes": [
+     {
+      "key": "event.name",
+      "value": {
+       "stringValue": "codex.user_prompt"
+      }
+     },
+     {
+      "key": "prompt_length",
+      "value": {
+       "stringValue": "275"
+      }
+     },
+     {
+      "key": "prompt",
+      "value": {
+       "stringValue": "[REDACTED]"
+      }
+     },
+     {
+      "key": "event.timestamp",
+      "value": {
+       "stringValue": "2026-12-13T20:47:02.795Z"
+      }
+     },
+     {
+      "key": "conversation.id",
+      "value": {
+       "stringValue": "00000000-0000-4000-8000-000000000009"
+      }
+     },
+     {
+      "key": "app.version",
+      "value": {
+       "stringValue": "0.177.4"
+      }
+     },
+     {
+      "key": "auth_mode",
+      "value": {
+       "stringValue": "Chatgpt"
+      }
+     },
+     {
+      "key": "originator",
+      "value": {
+       "stringValue": "codex_exec"
+      }
+     },
+     {
+      "key": "user.account_id",
+      "value": {
+       "stringValue": "00000000-0000-4000-8000-000000000003"
+      }
+     },
+     {
+      "key": "user.email",
+      "value": {
+       "stringValue": "dev@example.com"
+      }
+     },
+     {
+      "key": "terminal.type",
+      "value": {
+       "stringValue": "unknown"
+      }
+     },
+     {
+      "key": "model",
+      "value": {
+       "stringValue": "gpt-6-luna"
+      }
+     },
+     {
+      "key": "slug",
+      "value": {
+       "stringValue": "gpt-6-luna"
+      }
+     }
+    ],
+    "flags": 1,
+    "traceId": "9e38f9cbc6f06fd5a518a62b85c88338",
+    "spanId": "5e05af26d939c8cb",
+    "eventName": "event otel/src/events/session_telemetry.rs:1260"
+   }
+  },
+  "codex.sse_event": {
+   "resource": {
+    "attributes": [
+     {
+      "key": "service.version",
+      "value": {
+       "stringValue": "0.177.4"
+      }
+     },
+     {
+      "key": "host.name",
+      "value": {
+       "stringValue": "coding-agents"
+      }
+     },
+     {
+      "key": "telemetry.sdk.language",
+      "value": {
+       "stringValue": "rust"
+      }
+     },
+     {
+      "key": "telemetry.sdk.name",
+      "value": {
+       "stringValue": "opentelemetry"
+      }
+     },
+     {
+      "key": "telemetry.sdk.version",
+      "value": {
+       "stringValue": "0.31.0"
+      }
+     },
+     {
+      "key": "vcs.repository.name",
+      "value": {
+       "stringValue": "payments-api"
+      }
+     },
+     {
+      "key": "env",
+      "value": {
+       "stringValue": "dev"
+      }
+     },
+     {
+      "key": "service.name",
+      "value": {
+       "stringValue": "codex_exec"
+      }
+     }
+    ]
+   },
+   "scope": {
+    "name": "codex_otel.log_only"
+   },
+   "record": {
+    "observedTimeUnixNano": "1797194825687815505",
+    "severityNumber": 9,
+    "severityText": "INFO",
+    "body": {},
+    "attributes": [
+     {
+      "key": "event.name",
+      "value": {
+       "stringValue": "codex.sse_event"
+      }
+     },
+     {
+      "key": "event.kind",
+      "value": {
+       "stringValue": "response.completed"
+      }
+     },
+     {
+      "key": "input_token_count",
+      "value": {
+       "stringValue": "10827"
+      }
+     },
+     {
+      "key": "output_token_count",
+      "value": {
+       "stringValue": "136"
+      }
+     },
+     {
+      "key": "cached_token_count",
+      "value": {
+       "intValue": "8960"
+      }
+     },
+     {
+      "key": "cache_write_token_count",
+      "value": {
+       "intValue": "0"
+      }
+     },
+     {
+      "key": "reasoning_token_count",
+      "value": {
+       "intValue": "0"
+      }
+     },
+     {
+      "key": "tool_token_count",
+      "value": {
+       "stringValue": "10963"
+      }
+     },
+     {
+      "key": "ttft_ms",
+      "value": {
+       "intValue": "515"
+      }
+     },
+     {
+      "key": "model_reasoning_effort",
+      "value": {
+       "stringValue": "medium"
+      }
+     },
+     {
+      "key": "event.timestamp",
+      "value": {
+       "stringValue": "2026-12-13T20:47:05.687Z"
+      }
+     },
+     {
+      "key": "conversation.id",
+      "value": {
+       "stringValue": "00000000-0000-4000-8000-000000000009"
+      }
+     },
+     {
+      "key": "app.version",
+      "value": {
+       "stringValue": "0.177.4"
+      }
+     },
+     {
+      "key": "auth_mode",
+      "value": {
+       "stringValue": "Chatgpt"
+      }
+     },
+     {
+      "key": "originator",
+      "value": {
+       "stringValue": "codex_exec"
+      }
+     },
+     {
+      "key": "user.account_id",
+      "value": {
+       "stringValue": "00000000-0000-4000-8000-000000000003"
+      }
+     },
+     {
+      "key": "user.email",
+      "value": {
+       "stringValue": "dev@example.com"
+      }
+     },
+     {
+      "key": "terminal.type",
+      "value": {
+       "stringValue": "unknown"
+      }
+     },
+     {
+      "key": "model",
+      "value": {
+       "stringValue": "gpt-6-luna"
+      }
+     },
+     {
+      "key": "slug",
+      "value": {
+       "stringValue": "gpt-6-luna"
+      }
+     }
+    ],
+    "eventName": "event otel/src/events/session_telemetry.rs:1213"
+   }
+  },
+  "codex.tool_result": {
+   "resource": {
+    "attributes": [
+     {
+      "key": "service.version",
+      "value": {
+       "stringValue": "0.177.4"
+      }
+     },
+     {
+      "key": "host.name",
+      "value": {
+       "stringValue": "coding-agents"
+      }
+     },
+     {
+      "key": "telemetry.sdk.language",
+      "value": {
+       "stringValue": "rust"
+      }
+     },
+     {
+      "key": "telemetry.sdk.name",
+      "value": {
+       "stringValue": "opentelemetry"
+      }
+     },
+     {
+      "key": "telemetry.sdk.version",
+      "value": {
+       "stringValue": "0.31.0"
+      }
+     },
+     {
+      "key": "vcs.repository.name",
+      "value": {
+       "stringValue": "payments-api"
+      }
+     },
+     {
+      "key": "env",
+      "value": {
+       "stringValue": "dev"
+      }
+     },
+     {
+      "key": "service.name",
+      "value": {
+       "stringValue": "codex_exec"
+      }
+     }
+    ]
+   },
+   "scope": {
+    "name": "codex_otel.log_only"
+   },
+   "record": {
+    "observedTimeUnixNano": "1797194840057865179",
+    "severityNumber": 9,
+    "severityText": "INFO",
+    "body": {},
+    "attributes": [
+     {
+      "key": "event.name",
+      "value": {
+       "stringValue": "codex.tool_result"
+      }
+     },
+     {
+      "key": "tool_result_seq",
+      "value": {
+       "intValue": "9"
+      }
+     },
+     {
+      "key": "tool_name",
+      "value": {
+       "stringValue": "exec_command"
+      }
+     },
+     {
+      "key": "tool_namespace",
+      "value": {
+       "stringValue": "functions"
+      }
+     },
+     {
+      "key": "call_id",
+      "value": {
+       "stringValue": "exec-00000000-0000-4000-8000-000000000008"
+      }
+     },
+     {
+      "key": "duration_ms",
+      "value": {
+       "stringValue": "17"
+      }
+     },
+     {
+      "key": "success",
+      "value": {
+       "stringValue": "true"
+      }
+     },
+     {
+      "key": "output_truncated",
+      "value": {
+       "boolValue": false
+      }
+     },
+     {
+      "key": "agent_name",
+      "value": {
+       "stringValue": "/root"
+      }
+     },
+     {
+      "key": "arguments",
+      "value": {
+       "stringValue": "{\"cmd\":\"git add utils.py test_utils.py && git commit -m 'feat: add slugify'\",\"workdir\":\"/home/dev/src/codex/payments-api\",\"max_output_tokens\":3000}"
+      }
+     },
+     {
+      "key": "output",
+      "value": {
+       "stringValue": "Chunk ID: 4eca76\nWall time: 0.0000 seconds\nProcess exited with code 0\nOriginal token count: 21\nOutput:\n[main 4ccdbca] feat: add slugify\n 2 files changed, 12 insertions(+), 1 deletion(-)\n"
+      }
+     },
+     {
+      "key": "mcp_server",
+      "value": {
+       "stringValue": ""
+      }
+     },
+     {
+      "key": "mcp_server_origin",
+      "value": {
+       "stringValue": ""
+      }
+     },
+     {
+      "key": "event.timestamp",
+      "value": {
+       "stringValue": "2026-12-13T20:47:20.057Z"
+      }
+     },
+     {
+      "key": "conversation.id",
+      "value": {
+       "stringValue": "00000000-0000-4000-8000-000000000009"
+      }
+     },
+     {
+      "key": "app.version",
+      "value": {
+       "stringValue": "0.177.4"
+      }
+     },
+     {
+      "key": "auth_mode",
+      "value": {
+       "stringValue": "Chatgpt"
+      }
+     },
+     {
+      "key": "originator",
+      "value": {
+       "stringValue": "codex_exec"
+      }
+     },
+     {
+      "key": "user.account_id",
+      "value": {
+       "stringValue": "00000000-0000-4000-8000-000000000003"
+      }
+     },
+     {
+      "key": "user.email",
+      "value": {
+       "stringValue": "dev@example.com"
+      }
+     },
+     {
+      "key": "terminal.type",
+      "value": {
+       "stringValue": "unknown"
+      }
+     },
+     {
+      "key": "model",
+      "value": {
+       "stringValue": "gpt-6-luna"
+      }
+     },
+     {
+      "key": "slug",
+      "value": {
+       "stringValue": "gpt-6-luna"
+      }
+     }
+    ],
+    "flags": 1,
+    "traceId": "9e38f9cbc6f06fd5a518a62b85c88338",
+    "spanId": "7d2b30fbcbfe97ba",
+    "eventName": "event otel/src/tool_result.rs:54"
+   }
+  }
+ },
+ "gemini": {
+  "gemini_cli.user_prompt": {
+   "resource": {
+    "attributes": [
+     {
+      "key": "host.name",
+      "value": {
+       "stringValue": "coding-agents"
+      }
+     },
+     {
+      "key": "host.arch",
+      "value": {
+       "stringValue": "arm64"
+      }
+     },
+     {
+      "key": "process.pid",
+      "value": {
+       "intValue": "16"
+      }
+     },
+     {
+      "key": "process.executable.name",
+      "value": {
+       "stringValue": "/usr/local/bin/node"
+      }
+     },
+     {
+      "key": "process.executable.path",
+      "value": {
+       "stringValue": "/usr/local/bin/node"
+      }
+     },
+     {
+      "key": "process.command_args",
+      "value": {
+       "arrayValue": {
+        "values": [
+         {
+          "stringValue": "/usr/local/bin/node"
+         },
+         {
+          "stringValue": "--max-old-space-size=10739"
+         },
+         {
+          "stringValue": "/usr/local/bin/gemini"
+         },
+         {
+          "stringValue": "--yolo"
+         },
+         {
+          "stringValue": "-p"
+         },
+         {
+          "stringValue": "Add a function slugify(text) to utils.py that lowercases text and replaces runs of non-alphanumeric characters with single hyphens, trimming hyphens at the ends. Add a test to test_utils.py, run it with python3 -c, then commit the change with the message 'feat: add slugify'."
+         }
+        ]
+       }
+      }
+     },
+     {
+      "key": "process.runtime.version",
+      "value": {
+       "stringValue": "24.22.2"
+      }
+     },
+     {
+      "key": "process.runtime.name",
+      "value": {
+       "stringValue": "nodejs"
+      }
+     },
+     {
+      "key": "process.runtime.description",
+      "value": {
+       "stringValue": "Node.js"
+      }
+     },
+     {
+      "key": "process.command",
+      "value": {
+       "stringValue": "/usr/local/bin/gemini"
+      }
+     },
+     {
+      "key": "process.owner",
+      "value": {
+       "stringValue": "dev"
+      }
+     },
+     {
+      "key": "vcs.repository.name",
+      "value": {
+       "stringValue": "payments-api"
+      }
+     },
+     {
+      "key": "service.name",
+      "value": {
+       "stringValue": "gemini-cli"
+      }
+     },
+     {
+      "key": "service.version",
+      "value": {
+       "stringValue": "v24.22.2"
+      }
+     },
+     {
+      "key": "session.id",
+      "value": {
+       "stringValue": "00000000-0000-4000-8000-00000000000b"
+      }
+     }
+    ]
+   },
+   "scope": {
+    "name": "gemini-cli"
+   },
+   "record": {
+    "timeUnixNano": "1797195486604000000",
+    "observedTimeUnixNano": "1797195486604000000",
+    "body": {
+     "stringValue": "User prompt. Length: 275."
+    },
+    "attributes": [
+     {
+      "key": "session.id",
+      "value": {
+       "stringValue": "00000000-0000-4000-8000-00000000000b"
+      }
+     },
+     {
+      "key": "installation.id",
+      "value": {
+       "stringValue": "00000000-0000-4000-8000-00000000000a"
+      }
+     },
+     {
+      "key": "interactive",
+      "value": {
+       "boolValue": false
+      }
+     },
+     {
+      "key": "event.name",
+      "value": {
+       "stringValue": "gemini_cli.user_prompt"
+      }
+     },
+     {
+      "key": "event.timestamp",
+      "value": {
+       "stringValue": "2026-12-13T20:58:06.604Z"
+      }
+     },
+     {
+      "key": "prompt_length",
+      "value": {
+       "intValue": "275"
+      }
+     },
+     {
+      "key": "prompt_id",
+      "value": {
+       "stringValue": "00000000-0000-4000-8000-00000000000b"
+      }
+     },
+     {
+      "key": "prompt",
+      "value": {
+       "stringValue": "Add a function slugify(text) to utils.py that lowercases text and replaces runs of non-alphanumeric characters with single hyphens, trimming hyphens at the ends. Add a test to test_utils.py, run it with python3 -c, then commit the change with the message 'feat: add slugify'."
+      }
+     }
+    ]
+   }
+  },
+  "gemini_cli.api_response": {
+   "resource": {
+    "attributes": [
+     {
+      "key": "host.name",
+      "value": {
+       "stringValue": "coding-agents"
+      }
+     },
+     {
+      "key": "host.arch",
+      "value": {
+       "stringValue": "arm64"
+      }
+     },
+     {
+      "key": "process.pid",
+      "value": {
+       "intValue": "16"
+      }
+     },
+     {
+      "key": "process.executable.name",
+      "value": {
+       "stringValue": "/usr/local/bin/node"
+      }
+     },
+     {
+      "key": "process.executable.path",
+      "value": {
+       "stringValue": "/usr/local/bin/node"
+      }
+     },
+     {
+      "key": "process.command_args",
+      "value": {
+       "arrayValue": {
+        "values": [
+         {
+          "stringValue": "/usr/local/bin/node"
+         },
+         {
+          "stringValue": "--max-old-space-size=10739"
+         },
+         {
+          "stringValue": "/usr/local/bin/gemini"
+         },
+         {
+          "stringValue": "--yolo"
+         },
+         {
+          "stringValue": "-p"
+         },
+         {
+          "stringValue": "Add a function slugify(text) to utils.py that lowercases text and replaces runs of non-alphanumeric characters with single hyphens, trimming hyphens at the ends. Add a test to test_utils.py, run it with python3 -c, then commit the change with the message 'feat: add slugify'."
+         }
+        ]
+       }
+      }
+     },
+     {
+      "key": "process.runtime.version",
+      "value": {
+       "stringValue": "24.22.2"
+      }
+     },
+     {
+      "key": "process.runtime.name",
+      "value": {
+       "stringValue": "nodejs"
+      }
+     },
+     {
+      "key": "process.runtime.description",
+      "value": {
+       "stringValue": "Node.js"
+      }
+     },
+     {
+      "key": "process.command",
+      "value": {
+       "stringValue": "/usr/local/bin/gemini"
+      }
+     },
+     {
+      "key": "process.owner",
+      "value": {
+       "stringValue": "dev"
+      }
+     },
+     {
+      "key": "vcs.repository.name",
+      "value": {
+       "stringValue": "payments-api"
+      }
+     },
+     {
+      "key": "service.name",
+      "value": {
+       "stringValue": "gemini-cli"
+      }
+     },
+     {
+      "key": "service.version",
+      "value": {
+       "stringValue": "v24.22.2"
+      }
+     },
+     {
+      "key": "session.id",
+      "value": {
+       "stringValue": "00000000-0000-4000-8000-00000000000b"
+      }
+     }
+    ]
+   },
+   "scope": {
+    "name": "gemini-cli"
+   },
+   "record": {
+    "timeUnixNano": "1797195494036000000",
+    "observedTimeUnixNano": "1797195494036000000",
+    "body": {
+     "stringValue": "API response from gemini-3.8-flash. Status: 200. Duration: 4187ms."
+    },
+    "attributes": [
+     {
+      "key": "session.id",
+      "value": {
+       "stringValue": "00000000-0000-4000-8000-00000000000b"
+      }
+     },
+     {
+      "key": "installation.id",
+      "value": {
+       "stringValue": "00000000-0000-4000-8000-00000000000a"
+      }
+     },
+     {
+      "key": "interactive",
+      "value": {
+       "boolValue": false
+      }
+     },
+     {
+      "key": "auth_type",
+      "value": {
+       "stringValue": "gemini-api-key"
+      }
+     },
+     {
+      "key": "event.name",
+      "value": {
+       "stringValue": "gemini_cli.api_response"
+      }
+     },
+     {
+      "key": "event.timestamp",
+      "value": {
+       "stringValue": "2026-12-13T20:58:14.035Z"
+      }
+     },
+     {
+      "key": "model",
+      "value": {
+       "stringValue": "gemini-3.8-flash"
+      }
+     },
+     {
+      "key": "duration_ms",
+      "value": {
+       "intValue": "4187"
+      }
+     },
+     {
+      "key": "input_token_count",
+      "value": {
+       "intValue": "9033"
+      }
+     },
+     {
+      "key": "output_token_count",
+      "value": {
+       "intValue": "138"
+      }
+     },
+     {
+      "key": "cached_content_token_count",
+      "value": {
+       "intValue": "0"
+      }
+     },
+     {
+      "key": "thoughts_token_count",
+      "value": {
+       "intValue": "339"
+      }
+     },
+     {
+      "key": "tool_token_count",
+      "value": {
+       "intValue": "0"
+      }
+     },
+     {
+      "key": "total_token_count",
+      "value": {
+       "intValue": "9510"
+      }
+     },
+     {
+      "key": "prompt_id",
+      "value": {
+       "stringValue": "00000000-0000-4000-8000-00000000000b"
+      }
+     },
+     {
+      "key": "status_code",
+      "value": {
+       "intValue": "200"
+      }
+     },
+     {
+      "key": "finish_reasons",
+      "value": {
+       "arrayValue": {
+        "values": [
+         {
+          "stringValue": "stop"
+         },
+         {
+          "stringValue": "stop"
+         },
+         {
+          "stringValue": "stop"
+         },
+         {
+          "stringValue": "stop"
+         },
+         {
+          "stringValue": "stop"
+         }
+        ]
+       }
+      }
+     },
+     {
+      "key": "role",
+      "value": {
+       "stringValue": "main"
+      }
+     },
+     {
+      "key": "response_text",
+      "value": {
+       "stringValue": "[{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"**Initializing utility function development**\\n\\nI am kicking off the process by invoking update_topic as required. Next, I will inspect utils.py and test_utils.py to understand the existing structure before implementing the new slugify function with lowercase conversion capabilities.\\n\\n\",\"thought\":true}],\"role\":\"model\"},\"index\":0}],\"usageMetadata\":{\"promptTokenCount\":9033,\"totalTokenCount\":9180,\"promptTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":9033}],\"thoughtsTokenCount\":147,\"serviceTier\":\"standard\"},\"responseId\":\"4gYfa7CeAfa3xdIPzpzI8AE\",\"modelVersion\":\"gemini-3.8-flash\"},{\"candidates\":[{\"content\":{\"parts\":[{\"functionCall\":{\"name\":\"update_topic\",\"args\":{\"title\":\"Inspecting Codebase\",\"strategic_intent\":\"Inspect existing codebase and conventions in utils.py and test_utils.py.\",\"summary\":\"Starting the task to implement `slugify` in utils.py and add tests in test_utils.py. First, I am examining the current code and test patterns in utils.py and test_utils.py to match existing conventions.\"},\"id\":\"update_topic__call_12479799875369956000\"},\"thoughtSignature\":\"EoALCv0KAVjVB3ugsowGwhR9vEet7u6WXHqDudR+haqHYP+g6jsusGznZ59oeyho/9fuHpPyWzyfjavPpMKltu2BlqKmTRFSe+YK0PfreBD2iUfCV5xM/4lohvAX+gB4Tsop1OXPOl7btU0oy2lrJ8b7Gq+Enkw9rJSTOpSb8sgGKdd9FYqpwjwjXSCDX86N5jJCWbf2tbCgK/NAYfbQRZT+18h5Xnoun+hzevGEsnQk4j2nb4zIjHEHB6uruGFhXsSj7GE2yngZiteg+j8IsJI9HU6GL43dl4HffTnOls377CrcU4oUSefKGhvTCaYbLz8QwVUWJ9War6ZadJwtJCNdMumPhlmEttJLFc9dMMPBHJsucvn1TPFlR+kC3375gTFpYi6yIMicxCwOqsPn7z+EIOanBCXAp7MIb+UTE3ahUsdoNn0V0HqvPeO/+eMSFF+PRb34IdvkqgC5SbekzHp5S+VXvulkfFdxL2QD29QzCVuMHNaDzEbAFNlY4dQ8d7UTgD40TGsZE9is5/ozjtR13M904CEuwnnzTJRvGQu6V+VsWCaCdAH4KAJM/LdMoZKKT3lmHhh4a2q/4ESWXOlAvnZEtpiOh9hSGeDGV2w7ALXz6yExp+X9BLeN+2FhblEPJ8yihD1wa6r1CdiZLbFp78oyx2V82PuMtb6mXpQAG7QQB3LBHzhfIlwqYE2V0TIRvmRUVKIWu+qPj3jnkOt++40iaBGkHYtsNf0nwH+WODErhmyVauQuvMHyyClyRHoGEMJE1w+g7DNeiMsCHm2fA+v6Ajo3nIRuSUDKsIyH50OoYe74weGruOjPx2/eOC53xslgNhkNxQTHevGqtDYZ0+7bSR1c3SqqtW3O7vNtfZLKoNqIQE/HpZQ9bVoJotxHYBuIqbaF1N+J+IjDrQWociIP6Ojg/AbwNJMQ5a7VjhIrDkBTx3jNo1+/CTdPlnnu0MNLmFvZO7dC9jg16vm1r1dj8X+7M8PZOrQI0It2T0YRXgUTASPFIcLsUpzeKIr+QJrKxMhS4PdYu+BIKVpQAAzdLrPrVFOsZqFr3T37qWcifzitBk5DkGwvDLgiqoX4aaN7+sMiSZ7cPFVtC+rTYjdSjQzAuDKRkjBf0Z//RYh2hDEC/ziiTDWTPFSdStr/jnRNpTdYW6+q+ey69jsAO/ZW4MK1k309kMFM1M+iUAHc79Dgc/UqafioO+NS//UU7ZCGBip9KVnsd0t70otPPCMsiY1UcGVAWScVGlkVJkHSdxEFhUPg2OdNaYCXQEvP8IV9YKRk9EioGxSyVXTkEbXhh41zCAkWqRyA7M10WLh9bpbiAnkZgDVCTVGZsRyyJduRqksArX7DuMGM2CzN4F1DFBPHTbADvjryOu1RnjOsh5/1ZJ9PM1tKMyjXWU1cyTUEt29dJ9dBc6hPHI+F9No4bjS+d6+okVETdBIHjx6UkYGBYZgfNOVLv8wXM00S1bx0CEC9eXD6oLYhVDhH+xnx4s6XPH8R2VeX99yDqsANoCiOEFLTm5q89QAuqlQTNXYGedtv+Pw9zJgIKBZfdPsEobyJpbfUS3T9jnlO9DaqP6YN3Gmgi93/Zo0oaeq27ByQ1QKcDDyGr/1otCMKPyQx32/QkLAY08q/dxo6N8gLldicz4LyaQPSODIf2Mzdvpr/NBj21Ujf2+Qw+NedfZKMxzHntFKgvqVcHtOiwqCqMoia286BgkoA7v7hguunc03ivlMg1IGVzmBokg0axWN/HZ1GgR6qKOCHtsP1nf8thji2/1shm58Y9q0Ld2bTGhBItbIf85QMp/FYM0cwGGx1rmDPi9UCxpyPTezm9NfUui1vC+grcn/wfyXYWS5Eu2aKGt1EVz8wBZAbFCnECQ==\"}],\"role\":\"model\"},\"index\":0}],\"usageMetadata\":{\"promptTokenCount\":9033,\"candidatesTokenCount\":96,\"totalTokenCount\":9468,\"promptTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":9033}],\"thoughtsTokenCount\":339,\"serviceTier\":\"standard\"},\"responseId\":\"4gYfa7CeAfa3xdIPzpzI8AE\",\"modelVersion\":\"gemini-3.8-flash\"},{\"candidates\":[{\"content\":{\"parts\":[{\"functionCall\":{\"name\":\"read_file\",\"args\":{\"file_path\":\"utils.py\"},\"id\":\"read_file__call_12479799875369958825\"}}],\"role\":\"model\"},\"index\":0}],\"usageMetadata\":{\"promptTokenCount\":9033,\"candidatesTokenCount\":116,\"totalTokenCount\":9488,\"promptTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":9033}],\"thoughtsTokenCount\":339,\"serviceTier\":\"standard\"},\"responseId\":\"4gYfa7CeAfa3xdIPzpzI8AE\",\"modelVersion\":\"gemini-3.8-flash\"},{\"candidates\":[{\"content\":{\"parts\":[{\"functionCall\":{\"name\":\"read_file\",\"args\":{\"file_path\":\"test_utils.py\"},\"id\":\"read_file__call_12479799875369957554\"}}],\"role\":\"model\"},\"index\":0}],\"usageMetadata\":{\"promptTokenCount\":9033,\"candidatesTokenCount\":138,\"totalTokenCount\":9510,\"promptTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":9033}],\"thoughtsTokenCount\":339,\"serviceTier\":\"standard\"},\"responseId\":\"4gYfa7CeAfa3xdIPzpzI8AE\",\"modelVersion\":\"gemini-3.8-flash\"},{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"\"}],\"role\":\"model\"},\"finishReason\":\"STOP\",\"index\":0}],\"usageMetadata\":{\"promptTokenCount\":9033,\"candidatesTokenCount\":138,\"totalTokenCount\":9510,\"promptTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":9033}],\"thoughtsTokenCount\":339,\"serviceTier\":\"standard\"},\"responseId\":\"4gYfa7CeAfa3xdIPzpzI8AE\",\"modelVersion\":\"gemini-3.8-flash\"}]"
+      }
+     },
+     {
+      "key": "http.status_code",
+      "value": {
+       "intValue": "200"
+      }
+     }
+    ]
+   }
+  },
+  "gemini_cli.tool_call": {
+   "resource": {
+    "attributes": [
+     {
+      "key": "host.name",
+      "value": {
+       "stringValue": "coding-agents"
+      }
+     },
+     {
+      "key": "host.arch",
+      "value": {
+       "stringValue": "arm64"
+      }
+     },
+     {
+      "key": "process.pid",
+      "value": {
+       "intValue": "16"
+      }
+     },
+     {
+      "key": "process.executable.name",
+      "value": {
+       "stringValue": "/usr/local/bin/node"
+      }
+     },
+     {
+      "key": "process.executable.path",
+      "value": {
+       "stringValue": "/usr/local/bin/node"
+      }
+     },
+     {
+      "key": "process.command_args",
+      "value": {
+       "arrayValue": {
+        "values": [
+         {
+          "stringValue": "/usr/local/bin/node"
+         },
+         {
+          "stringValue": "--max-old-space-size=10739"
+         },
+         {
+          "stringValue": "/usr/local/bin/gemini"
+         },
+         {
+          "stringValue": "--yolo"
+         },
+         {
+          "stringValue": "-p"
+         },
+         {
+          "stringValue": "Add a function slugify(text) to utils.py that lowercases text and replaces runs of non-alphanumeric characters with single hyphens, trimming hyphens at the ends. Add a test to test_utils.py, run it with python3 -c, then commit the change with the message 'feat: add slugify'."
+         }
+        ]
+       }
+      }
+     },
+     {
+      "key": "process.runtime.version",
+      "value": {
+       "stringValue": "24.22.2"
+      }
+     },
+     {
+      "key": "process.runtime.name",
+      "value": {
+       "stringValue": "nodejs"
+      }
+     },
+     {
+      "key": "process.runtime.description",
+      "value": {
+       "stringValue": "Node.js"
+      }
+     },
+     {
+      "key": "process.command",
+      "value": {
+       "stringValue": "/usr/local/bin/gemini"
+      }
+     },
+     {
+      "key": "process.owner",
+      "value": {
+       "stringValue": "dev"
+      }
+     },
+     {
+      "key": "vcs.repository.name",
+      "value": {
+       "stringValue": "payments-api"
+      }
+     },
+     {
+      "key": "service.name",
+      "value": {
+       "stringValue": "gemini-cli"
+      }
+     },
+     {
+      "key": "service.version",
+      "value": {
+       "stringValue": "v24.22.2"
+      }
+     },
+     {
+      "key": "session.id",
+      "value": {
+       "stringValue": "00000000-0000-4000-8000-00000000000b"
+      }
+     }
+    ]
+   },
+   "scope": {
+    "name": "gemini-cli"
+   },
+   "record": {
+    "timeUnixNano": "1797195501779000000",
+    "observedTimeUnixNano": "1797195501779000000",
+    "body": {
+     "stringValue": "Tool call: run_shell_command. Decision: accept. Success: true. Duration: 37ms."
+    },
+    "attributes": [
+     {
+      "key": "session.id",
+      "value": {
+       "stringValue": "00000000-0000-4000-8000-00000000000b"
+      }
+     },
+     {
+      "key": "installation.id",
+      "value": {
+       "stringValue": "00000000-0000-4000-8000-00000000000a"
+      }
+     },
+     {
+      "key": "interactive",
+      "value": {
+       "boolValue": false
+      }
+     },
+     {
+      "key": "auth_type",
+      "value": {
+       "stringValue": "gemini-api-key"
+      }
+     },
+     {
+      "key": "event.name",
+      "value": {
+       "stringValue": "gemini_cli.tool_call"
+      }
+     },
+     {
+      "key": "event.timestamp",
+      "value": {
+       "stringValue": "2026-12-13T20:58:21.779Z"
+      }
+     },
+     {
+      "key": "function_name",
+      "value": {
+       "stringValue": "run_shell_command"
+      }
+     },
+     {
+      "key": "duration_ms",
+      "value": {
+       "intValue": "37"
+      }
+     },
+     {
+      "key": "success",
+      "value": {
+       "boolValue": true
+      }
+     },
+     {
+      "key": "decision",
+      "value": {
+       "stringValue": "accept"
+      }
+     },
+     {
+      "key": "prompt_id",
+      "value": {
+       "stringValue": "00000000-0000-4000-8000-00000000000b"
+      }
+     },
+     {
+      "key": "tool_type",
+      "value": {
+       "stringValue": "native"
+      }
+     },
+     {
+      "key": "content_length",
+      "value": {
+       "intValue": "203"
+      }
+     },
+     {
+      "key": "mcp_server_name",
+      "value": {}
+     },
+     {
+      "key": "extension_name",
+      "value": {}
+     },
+     {
+      "key": "extension_id",
+      "value": {}
+     },
+     {
+      "key": "start_time",
+      "value": {}
+     },
+     {
+      "key": "end_time",
+      "value": {}
+     },
+     {
+      "key": "function_args",
+      "value": {
+       "stringValue": "{\n  \"command\": \"git log -n 5\",\n  \"description\": \"Check recent git commit logs\"\n}"
+      }
+     }
+    ],
+    "flags": 1,
+    "traceId": "4dba4ef5f8110cef082a7d7b9e5d1adc",
+    "spanId": "f56ee8ecc2645e50"
+   }
+  }
+ }
+}

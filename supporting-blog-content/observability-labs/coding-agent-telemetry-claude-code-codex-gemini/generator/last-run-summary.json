@@ -1,0 +1,15 @@
+{
+ "deploys": 107,
+ "deploys_of_claude": 22,
+ "deploys_of_codex": 29,
+ "deploys_of_gemini": 19,
+ "deploys_of_human": 37,
+ "spike_day": "2026-12-04",
+ "claude.calls": 3653,
+ "claude.commits": 75,
+ "claude.cost": 108.37,
+ "codex.calls": 1346,
+ "codex.commits": 60,
+ "gemini.calls": 2446,
+ "gemini.commits": 57
+}

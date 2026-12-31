@@ -1,0 +1,6 @@
+FROM logs-claude_code.events.otel-*, logs-codex.otel-*, logs-gemini_cli.otel-*
+| EVAL is_commit = vcs.ref.head.revision IS NOT NULL OR coding_agent.commit == true,
+       agent = COALESCE(gen_ai.agent.name, service.name)
+| WHERE is_commit
+| KEEP @timestamp, agent, vcs.repository.name, vcs.ref.head.revision, coding_agent.commit
+| SORT @timestamp

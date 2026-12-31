@@ -1,0 +1,9 @@
+FROM logs-claude_code.events.otel-*, logs-codex.otel-*, traces-generic.otel-codingagents
+| EVAL is_deploy = COALESCE(cicd.pipeline.task.type == "deploy" AND deployment.environment.name == "production"
+         AND cicd.pipeline.task.run.result == "success", false),
+       short_sha = SUBSTRING(COALESCE(vcs.ref.head.revision, service.version), 1, 7)
+| WHERE vcs.ref.head.revision IS NOT NULL OR is_deploy
+| STATS agent = MAX(COALESCE(gen_ai.agent.name, service.name)) WHERE NOT is_deploy,
+        deploys = COUNT(*) WHERE is_deploy BY short_sha
+| WHERE agent IS NOT NULL
+| STATS committed = COUNT(*), deployed = COUNT(*) WHERE deploys > 0 BY agent
