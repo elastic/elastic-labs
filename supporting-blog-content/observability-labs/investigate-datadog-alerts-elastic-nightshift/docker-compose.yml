@@ -1,0 +1,34 @@
+# Datadog Agent + checkout simulator, all in Docker (nothing installed on the host).
+# DD_API_KEY and DD_SITE come from the environment or from the .env file next to this file.
+name: dd-nightshift-lab
+services:
+  datadog-agent:
+    image: gcr.io/datadoghq/agent:7
+    environment:
+      DD_API_KEY: ${DD_API_KEY}
+      DD_SITE: ${DD_SITE:-datadoghq.com}
+      DD_HOSTNAME: checkout-lab
+      DD_ENV: lab
+      DD_LOGS_ENABLED: "true"
+      DD_LOGS_CONFIG_CONTAINER_COLLECT_ALL: "false"
+      DD_DOGSTATSD_NON_LOCAL_TRAFFIC: "true"
+      DD_APM_ENABLED: "false"
+      DD_PROCESS_AGENT_ENABLED: "false"
+      DD_CONTAINER_EXCLUDE: "name:datadog-agent"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - /var/lib/docker/containers:/var/lib/docker/containers:ro
+      - /proc/:/host/proc/:ro
+      - /sys/fs/cgroup/:/host/sys/fs/cgroup:ro
+  checkout:
+    image: python:3.13-slim
+    command: ["python", "-u", "/app/checkout.py"]
+    environment:
+      DD_AGENT_HOST: datadog-agent
+    volumes:
+      - ./app:/app:ro
+    labels:
+      com.datadoghq.ad.logs: '[{"source": "python", "service": "checkout"}]'
+      com.datadoghq.tags.env: lab
+      com.datadoghq.tags.service: checkout
+    depends_on: [datadog-agent]
